@@ -1,0 +1,8 @@
+[workspace]
+members = ["crates/game-core", "crates/local-server", "crates/cf-worker"]
+resolver = "2"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1

@@ -1,0 +1,423 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, viewport-fit=cover"
+    />
+    <title>Connekt4 — Two-Player Tabletop Game</title>
+    <meta
+      name="description"
+      content="Play two-player Connect 4 anywhere with an instant 6-character room code. Tactile tabletop physics, zero accounts, real-time sync."
+    />
+    <meta name="theme-color" content="#1B4FD8" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="Connekt4" />
+
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" type="image/svg+xml" href="/icons/favicon.svg" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png" />
+
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@700&family=Plus+Jakarta+Sans:wght@500;700;800&display=swap"
+      media="print"
+      onload="this.media='all'"
+    />
+    <noscript>
+      <link
+        rel="stylesheet"
+        href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@700&family=Plus+Jakarta+Sans:wght@500;700;800&display=swap"
+      />
+    </noscript>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <div id="app" class="app-shell">
+      <!-- View 1: Name Setup -->
+      <main id="view-name" class="view view-card-shell" aria-labelledby="app-title">
+        <section class="studio-card name-card">
+          <div class="brand-lockup">
+            <svg
+              class="brand-mark"
+              viewBox="0 0 64 64"
+              width="56"
+              height="56"
+              aria-hidden="true"
+            >
+              <defs>
+                <linearGradient id="miniBoardGrad" x1="0" y1="0" x2="0.8" y2="1">
+                  <stop offset="0%" stop-color="#245AE3" />
+                  <stop offset="100%" stop-color="#1239A6" />
+                </linearGradient>
+              </defs>
+              <rect x="2" y="2" width="60" height="60" rx="14" fill="url(#miniBoardGrad)" />
+              <circle cx="15" cy="15" r="4.5" fill="#0D256E" />
+              <circle cx="26.3" cy="15" r="4.5" fill="#0D256E" />
+              <circle cx="37.7" cy="15" r="4.5" fill="#0D256E" />
+              <circle cx="49" cy="15" r="4.5" fill="#E53935" stroke="#FFFAD6" stroke-width="1.4" />
+              <circle cx="15" cy="26.3" r="4.5" fill="#0D256E" />
+              <circle cx="26.3" cy="26.3" r="4.5" fill="#0D256E" />
+              <circle cx="37.7" cy="26.3" r="4.5" fill="#E53935" stroke="#FFFAD6" stroke-width="1.4" />
+              <circle cx="49" cy="26.3" r="4.5" fill="#F5B800" />
+              <circle cx="15" cy="37.7" r="4.5" fill="#0D256E" />
+              <circle cx="26.3" cy="37.7" r="4.5" fill="#E53935" stroke="#FFFAD6" stroke-width="1.4" />
+              <circle cx="37.7" cy="37.7" r="4.5" fill="#F5B800" />
+              <circle cx="49" cy="37.7" r="4.5" fill="#F5B800" />
+              <circle cx="15" cy="49" r="4.5" fill="#E53935" stroke="#FFFAD6" stroke-width="1.4" />
+              <circle cx="26.3" cy="49" r="4.5" fill="#F5B800" />
+              <circle cx="37.7" cy="49" r="4.5" fill="#F5B800" />
+              <circle cx="49" cy="49" r="4.5" fill="#E53935" />
+            </svg>
+            <div class="brand-copy">
+              <h1 id="app-title" class="brand-title">Connekt4</h1>
+              <p class="brand-subtitle">Two-player tabletop Connect 4</p>
+            </div>
+          </div>
+
+          <div id="pending-join-pill" class="join-invite-pill" hidden>
+            <span class="invite-dot" aria-hidden="true"></span>
+            <span id="pending-join-text">Joining room</span>
+          </div>
+
+          <form id="name-form" class="card-form" novalidate>
+            <div class="field-group">
+              <label for="name-input" class="field-label">Your name</label>
+              <input
+                id="name-input"
+                class="text-input"
+                type="text"
+                name="playerName"
+                maxlength="16"
+                autocomplete="nickname"
+                autocapitalize="words"
+                placeholder="Enter your name"
+                required
+              />
+              <p id="name-hint" class="field-hint">Up to 16 characters, shown to your partner.</p>
+            </div>
+            <button id="btn-name-submit" class="btn btn-primary" type="submit">
+              Continue
+            </button>
+          </form>
+        </section>
+      </main>
+
+      <!-- View 2: Lobby -->
+      <section id="view-lobby" class="view view-card-shell" aria-label="Game lobby" hidden>
+        <div class="studio-card lobby-card">
+          <header class="lobby-top">
+            <div class="lobby-brand">
+              <img
+                src="/icons/favicon.svg"
+                alt=""
+                width="32"
+                height="32"
+                class="lobby-logo"
+              />
+              <span class="lobby-wordmark">Connekt4</span>
+            </div>
+            <div class="player-greeting">
+              <span class="greeting-prefix">Hi,</span>
+              <strong id="lobby-player-name" class="greeting-name">Player</strong>
+              <button
+                id="btn-edit-name"
+                class="icon-btn-sm"
+                type="button"
+                aria-label="Edit display name"
+                title="Edit display name"
+              >
+                <svg viewBox="0 0 20 20" width="16" height="16" fill="none" aria-hidden="true">
+                  <path
+                    d="M13.586 3.586a2 2 0 1 1 2.828 2.828l-8.5 8.5L4 16l1.086-3.914 8.5-8.5Z"
+                    stroke="currentColor"
+                    stroke-width="1.8"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  />
+                </svg>
+              </button>
+            </div>
+          </header>
+
+          <div class="lobby-actions">
+            <button id="btn-create-game" class="btn btn-primary btn-create" type="button">
+              Create Game
+            </button>
+
+            <div class="divider" role="separator">
+              <span>or join with a code</span>
+            </div>
+
+            <form id="join-form" class="join-row" novalidate>
+              <label for="join-code-input" class="sr-only">6-character room code</label>
+              <input
+                id="join-code-input"
+                class="code-input"
+                type="text"
+                inputmode="text"
+                autocapitalize="characters"
+                autocomplete="off"
+                autocorrect="off"
+                spellcheck="false"
+                maxlength="6"
+                placeholder="K7M9P2"
+              />
+              <button id="btn-join-game" class="btn btn-secondary" type="submit">
+                Join Game
+              </button>
+            </form>
+
+            <p id="lobby-error" class="error-banner" role="alert" aria-live="polite" hidden></p>
+          </div>
+        </div>
+      </section>
+
+      <!-- View 3: Active Game -->
+      <section id="view-game" class="view game-shell" aria-label="Game table" hidden>
+        <header class="game-header">
+          <div id="player-red" class="player-card player-red">
+            <span class="puck-swatch swatch-red" aria-hidden="true"></span>
+            <div class="player-meta">
+              <span id="red-name" class="player-name">Red</span>
+              <span class="player-status">
+                <span id="red-dot" class="status-dot" aria-hidden="true"></span>
+                <span id="red-tag" class="player-tag">Red</span>
+              </span>
+            </div>
+          </div>
+
+          <div class="score-center">
+            <div class="score-readout" aria-label="Match score">
+              <span id="score-red" class="score-num score-red-num">0</span>
+              <span class="score-sep" aria-hidden="true">:</span>
+              <span id="score-yellow" class="score-num score-yellow-num">0</span>
+            </div>
+            <button
+              id="room-code-chip"
+              class="room-chip"
+              type="button"
+              aria-label="Copy room code"
+              title="Tap to copy room code"
+            >
+              <span id="conn-dot" class="conn-dot" aria-hidden="true"></span>
+              <span id="room-code-text" class="room-code-text">------</span>
+            </button>
+          </div>
+
+          <div class="right-header-group">
+            <div id="player-yellow" class="player-card player-yellow">
+              <div class="player-meta player-meta-right">
+                <span id="yellow-name" class="player-name">Waiting...</span>
+                <span class="player-status player-status-right">
+                  <span id="yellow-tag" class="player-tag">Yellow</span>
+                  <span id="yellow-dot" class="status-dot" aria-hidden="true"></span>
+                </span>
+              </div>
+              <span class="puck-swatch swatch-yellow" aria-hidden="true"></span>
+            </div>
+
+            <button
+              id="btn-exit-top"
+              class="exit-icon-btn"
+              type="button"
+              aria-label="Exit session"
+              title="Exit session"
+            >
+              <svg viewBox="0 0 20 20" width="18" height="18" fill="none" aria-hidden="true">
+                <path
+                  d="M7.5 16.5H4.833A1.833 1.833 0 0 1 3 14.667V5.333A1.833 1.833 0 0 1 4.833 3.5H7.5M13 13.5 16.5 10 13 6.5M16.5 10H7.5"
+                  stroke="currentColor"
+                  stroke-width="1.8"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                />
+              </svg>
+            </button>
+          </div>
+        </header>
+
+        <div class="status-row">
+          <div id="turn-banner" class="turn-banner" role="status" aria-live="polite">
+            Waiting for partner...
+          </div>
+        </div>
+
+        <div id="board-stage" class="board-stage">
+          <div id="preview-rail" class="preview-rail" aria-hidden="true">
+            <div id="preview-puck" class="preview-puck" hidden></div>
+          </div>
+
+          <div id="board-frame" class="board-frame">
+            <div id="board-backplate" class="board-backplate" aria-hidden="true"></div>
+            <div id="pucks-layer" class="pucks-layer" aria-hidden="true"></div>
+
+            <svg
+              id="board-mask-svg"
+              class="board-mask-svg"
+              viewBox="0 0 700 600"
+              aria-hidden="true"
+            >
+              <defs>
+                <linearGradient id="boardPlateGrad" x1="0.1" y1="0" x2="0.9" y2="1">
+                  <stop offset="0%" stop-color="#255BE6" />
+                  <stop offset="52%" stop-color="#1B4FD8" />
+                  <stop offset="100%" stop-color="#1239A6" />
+                </linearGradient>
+                <linearGradient id="boardRimGrad" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stop-color="#4B80FF" stop-opacity="0.55" />
+                  <stop offset="100%" stop-color="#0B2266" stop-opacity="0.55" />
+                </linearGradient>
+                <linearGradient id="holeBevelGrad" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stop-color="#091D5C" stop-opacity="0.72" />
+                  <stop offset="50%" stop-color="#123699" stop-opacity="0.22" />
+                  <stop offset="100%" stop-color="#5B8EFF" stop-opacity="0.48" />
+                </linearGradient>
+              </defs>
+
+              <!-- Cobalt board front plate with 42 evenodd circular cutouts -->
+              <path
+                fill="url(#boardPlateGrad)"
+                fill-rule="evenodd"
+                d="M 22 0 H 678 A 22 22 0 0 1 700 22 V 578 A 22 22 0 0 1 678 600 H 22 A 22 22 0 0 1 0 578 V 22 A 22 22 0 0 1 22 0 Z M 11 50 A 39 39 0 1 0 89 50 A 39 39 0 1 0 11 50 Z M 111 50 A 39 39 0 1 0 189 50 A 39 39 0 1 0 111 50 Z M 211 50 A 39 39 0 1 0 289 50 A 39 39 0 1 0 211 50 Z M 311 50 A 39 39 0 1 0 389 50 A 39 39 0 1 0 311 50 Z M 411 50 A 39 39 0 1 0 489 50 A 39 39 0 1 0 411 50 Z M 511 50 A 39 39 0 1 0 589 50 A 39 39 0 1 0 511 50 Z M 611 50 A 39 39 0 1 0 689 50 A 39 39 0 1 0 611 50 Z M 11 150 A 39 39 0 1 0 89 150 A 39 39 0 1 0 11 150 Z M 111 150 A 39 39 0 1 0 189 150 A 39 39 0 1 0 111 150 Z M 211 150 A 39 39 0 1 0 289 150 A 39 39 0 1 0 211 150 Z M 311 150 A 39 39 0 1 0 389 150 A 39 39 0 1 0 311 150 Z M 411 150 A 39 39 0 1 0 489 150 A 39 39 0 1 0 411 150 Z M 511 150 A 39 39 0 1 0 589 150 A 39 39 0 1 0 511 150 Z M 611 150 A 39 39 0 1 0 689 150 A 39 39 0 1 0 611 150 Z M 11 250 A 39 39 0 1 0 89 250 A 39 39 0 1 0 11 250 Z M 111 250 A 39 39 0 1 0 189 250 A 39 39 0 1 0 111 250 Z M 211 250 A 39 39 0 1 0 289 250 A 39 39 0 1 0 211 250 Z M 311 250 A 39 39 0 1 0 389 250 A 39 39 0 1 0 311 250 Z M 411 250 A 39 39 0 1 0 489 250 A 39 39 0 1 0 411 250 Z M 511 250 A 39 39 0 1 0 589 250 A 39 39 0 1 0 511 250 Z M 611 250 A 39 39 0 1 0 689 250 A 39 39 0 1 0 611 250 Z M 11 350 A 39 39 0 1 0 89 350 A 39 39 0 1 0 11 350 Z M 111 350 A 39 39 0 1 0 189 350 A 39 39 0 1 0 111 350 Z M 211 350 A 39 39 0 1 0 289 350 A 39 39 0 1 0 211 350 Z M 311 350 A 39 39 0 1 0 389 350 A 39 39 0 1 0 311 350 Z M 411 350 A 39 39 0 1 0 489 350 A 39 39 0 1 0 411 350 Z M 511 350 A 39 39 0 1 0 589 350 A 39 39 0 1 0 511 350 Z M 611 350 A 39 39 0 1 0 689 350 A 39 39 0 1 0 611 350 Z M 11 450 A 39 39 0 1 0 89 450 A 39 39 0 1 0 11 450 Z M 111 450 A 39 39 0 1 0 189 450 A 39 39 0 1 0 111 450 Z M 211 450 A 39 39 0 1 0 289 450 A 39 39 0 1 0 211 450 Z M 311 450 A 39 39 0 1 0 389 450 A 39 39 0 1 0 311 450 Z M 411 450 A 39 39 0 1 0 489 450 A 39 39 0 1 0 411 450 Z M 511 450 A 39 39 0 1 0 589 450 A 39 39 0 1 0 511 450 Z M 611 450 A 39 39 0 1 0 689 450 A 39 39 0 1 0 611 450 Z M 11 550 A 39 39 0 1 0 89 550 A 39 39 0 1 0 11 550 Z M 111 550 A 39 39 0 1 0 189 550 A 39 39 0 1 0 111 550 Z M 211 550 A 39 39 0 1 0 289 550 A 39 39 0 1 0 211 550 Z M 311 550 A 39 39 0 1 0 389 550 A 39 39 0 1 0 311 550 Z M 411 550 A 39 39 0 1 0 489 550 A 39 39 0 1 0 411 550 Z M 511 550 A 39 39 0 1 0 589 550 A 39 39 0 1 0 511 550 Z M 611 550 A 39 39 0 1 0 689 550 A 39 39 0 1 0 611 550 Z"
+              />
+
+              <!-- Outer rim highlight -->
+              <rect
+                x="1.5"
+                y="1.5"
+                width="697"
+                height="597"
+                rx="20.5"
+                fill="none"
+                stroke="url(#boardRimGrad)"
+                stroke-width="3"
+              />
+
+              <!-- 42 molded inner-hole bevel rings -->
+              <g fill="none" stroke="url(#holeBevelGrad)" stroke-width="2.6">
+                <circle cx="50" cy="50" r="39.5" />
+                <circle cx="150" cy="50" r="39.5" />
+                <circle cx="250" cy="50" r="39.5" />
+                <circle cx="350" cy="50" r="39.5" />
+                <circle cx="450" cy="50" r="39.5" />
+                <circle cx="550" cy="50" r="39.5" />
+                <circle cx="650" cy="50" r="39.5" />
+                <circle cx="50" cy="150" r="39.5" />
+                <circle cx="150" cy="150" r="39.5" />
+                <circle cx="250" cy="150" r="39.5" />
+                <circle cx="350" cy="150" r="39.5" />
+                <circle cx="450" cy="150" r="39.5" />
+                <circle cx="550" cy="150" r="39.5" />
+                <circle cx="650" cy="150" r="39.5" />
+                <circle cx="50" cy="250" r="39.5" />
+                <circle cx="150" cy="250" r="39.5" />
+                <circle cx="250" cy="250" r="39.5" />
+                <circle cx="350" cy="250" r="39.5" />
+                <circle cx="450" cy="250" r="39.5" />
+                <circle cx="550" cy="250" r="39.5" />
+                <circle cx="650" cy="250" r="39.5" />
+                <circle cx="50" cy="350" r="39.5" />
+                <circle cx="150" cy="350" r="39.5" />
+                <circle cx="250" cy="350" r="39.5" />
+                <circle cx="350" cy="350" r="39.5" />
+                <circle cx="450" cy="350" r="39.5" />
+                <circle cx="550" cy="350" r="39.5" />
+                <circle cx="650" cy="350" r="39.5" />
+                <circle cx="50" cy="450" r="39.5" />
+                <circle cx="150" cy="450" r="39.5" />
+                <circle cx="250" cy="450" r="39.5" />
+                <circle cx="350" cy="450" r="39.5" />
+                <circle cx="450" cy="450" r="39.5" />
+                <circle cx="550" cy="450" r="39.5" />
+                <circle cx="650" cy="450" r="39.5" />
+                <circle cx="50" cy="550" r="39.5" />
+                <circle cx="150" cy="550" r="39.5" />
+                <circle cx="250" cy="550" r="39.5" />
+                <circle cx="350" cy="550" r="39.5" />
+                <circle cx="450" cy="550" r="39.5" />
+                <circle cx="550" cy="550" r="39.5" />
+                <circle cx="650" cy="550" r="39.5" />
+              </g>
+            </svg>
+
+            <div id="win-layer" class="win-layer" aria-hidden="true"></div>
+
+            <div id="columns-layer" class="columns-layer" role="group" aria-label="Board columns">
+              <button class="col-zone" data-col="0" type="button" aria-label="Drop in column 1"></button>
+              <button class="col-zone" data-col="1" type="button" aria-label="Drop in column 2"></button>
+              <button class="col-zone" data-col="2" type="button" aria-label="Drop in column 3"></button>
+              <button class="col-zone" data-col="3" type="button" aria-label="Drop in column 4"></button>
+              <button class="col-zone" data-col="4" type="button" aria-label="Drop in column 5"></button>
+              <button class="col-zone" data-col="5" type="button" aria-label="Drop in column 6"></button>
+              <button class="col-zone" data-col="6" type="button" aria-label="Drop in column 7"></button>
+            </div>
+          </div>
+
+          <!-- Tabletop stand feet resting below the cobalt board -->
+          <div class="board-feet" aria-hidden="true">
+            <span class="board-foot board-foot-left"></span>
+            <span class="board-foot board-foot-right"></span>
+          </div>
+
+          <!-- Waiting Share Overlay Card (visible only while status === "waiting") -->
+          <div id="waiting-card" class="overlay-backdrop" hidden>
+            <div class="studio-card waiting-card" role="dialog" aria-modal="true" aria-labelledby="waiting-heading">
+              <p id="waiting-heading" class="waiting-eyebrow">Waiting for partner</p>
+              <div id="waiting-code-display" class="waiting-code" aria-label="Room code">
+                ------
+              </div>
+              <p class="waiting-subtitle">Share this code or invite link so your partner can join.</p>
+              <div class="waiting-actions">
+                <button id="btn-copy-code" class="btn btn-secondary" type="button">
+                  Copy Code
+                </button>
+                <button id="btn-share-link" class="btn btn-primary" type="button">
+                  Share Link
+                </button>
+              </div>
+              <button id="btn-cancel-wait" class="btn-link-muted" type="button">
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- End-of-Game Bar (cleanly below the board — never covers the board) -->
+        <div id="gameover-bar" class="gameover-bar" hidden>
+          <div class="gameover-info">
+            <strong id="gameover-title" class="gameover-title">Round over</strong>
+            <span id="rematch-hint" class="rematch-hint">Ready for another round?</span>
+          </div>
+          <div class="gameover-actions">
+            <button id="btn-play-again" class="btn btn-primary btn-sm" type="button">
+              Play Again
+            </button>
+            <button id="btn-exit-game" class="btn btn-ghost btn-sm" type="button">
+              Exit
+            </button>
+          </div>
+        </div>
+
+        <!-- Session Closed Overlay Card -->
+        <div id="closed-modal" class="overlay-backdrop" hidden>
+          <div class="studio-card closed-card" role="dialog" aria-modal="true" aria-labelledby="closed-title">
+            <h2 id="closed-title" class="closed-title">Game Ended</h2>
+            <p id="closed-message" class="closed-message">Your partner left the game.</p>
+            <button id="btn-back-lobby" class="btn btn-primary" type="button">
+              Back to Lobby
+            </button>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <script src="/app.js" defer></script>
+  </body>
+</html>

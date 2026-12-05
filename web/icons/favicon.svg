@@ -1,0 +1,84 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="Connekt4 icon">
+  <defs>
+    <linearGradient id="boardGrad" x1="0.15" y1="0" x2="0.85" y2="1">
+      <stop offset="0%" stop-color="#245AE3"/>
+      <stop offset="52%" stop-color="#1B4FD8"/>
+      <stop offset="100%" stop-color="#1239A6"/>
+    </linearGradient>
+    <linearGradient id="redPuck" x1="0.2" y1="0" x2="0.8" y2="1">
+      <stop offset="0%" stop-color="#FF5A52"/>
+      <stop offset="45%" stop-color="#E53935"/>
+      <stop offset="100%" stop-color="#B71C1C"/>
+    </linearGradient>
+    <linearGradient id="yellowPuck" x1="0.2" y1="0" x2="0.8" y2="1">
+      <stop offset="0%" stop-color="#FFD54F"/>
+      <stop offset="45%" stop-color="#F5B800"/>
+      <stop offset="100%" stop-color="#C48B00"/>
+    </linearGradient>
+    <linearGradient id="emptyHole" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#0B2266"/>
+      <stop offset="100%" stop-color="#163B9C"/>
+    </linearGradient>
+  </defs>
+
+  <rect x="4" y="4" width="120" height="120" rx="26" fill="url(#boardGrad)"/>
+  <rect x="5" y="5" width="118" height="118" rx="25" fill="none" stroke="#3D73F5" stroke-opacity="0.38" stroke-width="2"/>
+
+  <!-- Row 0 -->
+  <circle cx="29.5" cy="29.5" r="9.2" fill="url(#emptyHole)"/>
+  <circle cx="52.5" cy="29.5" r="9.2" fill="url(#emptyHole)"/>
+  <circle cx="75.5" cy="29.5" r="9.2" fill="url(#emptyHole)"/>
+  <g transform="translate(98.5 29.5)">
+    <circle r="9.2" fill="url(#redPuck)"/>
+    <circle r="5.6" fill="#CC2723"/>
+    <circle r="7.8" fill="none" stroke="#FFFAD6" stroke-width="1.9"/>
+  </g>
+
+  <!-- Row 1 -->
+  <circle cx="29.5" cy="52.5" r="9.2" fill="url(#emptyHole)"/>
+  <circle cx="52.5" cy="52.5" r="9.2" fill="url(#emptyHole)"/>
+  <g transform="translate(75.5 52.5)">
+    <circle r="9.2" fill="url(#redPuck)"/>
+    <circle r="5.6" fill="#CC2723"/>
+    <circle r="7.8" fill="none" stroke="#FFFAD6" stroke-width="1.9"/>
+  </g>
+  <g transform="translate(98.5 52.5)">
+    <circle r="9.2" fill="url(#yellowPuck)"/>
+    <circle r="5.6" fill="#E0A300"/>
+  </g>
+
+  <!-- Row 2 -->
+  <circle cx="29.5" cy="75.5" r="9.2" fill="url(#emptyHole)"/>
+  <g transform="translate(52.5 75.5)">
+    <circle r="9.2" fill="url(#redPuck)"/>
+    <circle r="5.6" fill="#CC2723"/>
+    <circle r="7.8" fill="none" stroke="#FFFAD6" stroke-width="1.9"/>
+  </g>
+  <g transform="translate(75.5 75.5)">
+    <circle r="9.2" fill="url(#yellowPuck)"/>
+    <circle r="5.6" fill="#E0A300"/>
+  </g>
+  <g transform="translate(98.5 75.5)">
+    <circle r="9.2" fill="url(#yellowPuck)"/>
+    <circle r="5.6" fill="#E0A300"/>
+  </g>
+
+  <!-- Row 3 -->
+  <g transform="translate(29.5 98.5)">
+    <circle r="9.2" fill="url(#redPuck)"/>
+    <circle r="5.6" fill="#CC2723"/>
+    <circle r="7.8" fill="none" stroke="#FFFAD6" stroke-width="1.9"/>
+  </g>
+  <g transform="translate(52.5 98.5)">
+    <circle r="9.2" fill="url(#yellowPuck)"/>
+    <circle r="5.6" fill="#E0A300"/>
+  </g>
+  <g transform="translate(75.5 98.5)">
+    <circle r="9.2" fill="url(#yellowPuck)"/>
+    <circle r="5.6" fill="#E0A300"/>
+  </g>
+  <g transform="translate(98.5 98.5)">
+    <circle r="9.2" fill="url(#redPuck)"/>
+    <circle r="5.6" fill="#CC2723"/>
+  </g>
+</svg>
