@@ -70,6 +70,14 @@ fn map_close_code(code: ErrorCode) -> u16 {
     }
 }
 
+fn safe_close_code(code: usize) -> u16 {
+    if code == 1000 || (3000..=4999).contains(&code) {
+        code as u16
+    } else {
+        1000
+    }
+}
+
 fn truncate_close_reason(s: &str) -> &str {
     if s.len() <= 123 {
         return s;
@@ -241,7 +249,7 @@ impl GameRoom {
         let reason = reason_override
             .unwrap_or_else(|| truncate_close_reason(&err.message))
             .to_owned();
-        self.state.accept_web_socket(&pair.server);
+        pair.server.accept()?;
         send_msg(&pair.server, &err.into_server_msg());
         let _ = pair.server.close(Some(close_code), Some(reason.as_str()));
         Response::from_websocket(pair.client)
@@ -513,10 +521,14 @@ impl DurableObject for GameRoom {
     async fn websocket_close(
         &self,
         ws: WebSocket,
-        _code: usize,
-        _reason: String,
+        code: usize,
+        reason: String,
         _was_clean: bool,
     ) -> Result<()> {
+        let _ = ws.close(
+            Some(safe_close_code(code)),
+            Some(truncate_close_reason(&reason)),
+        );
         self.handle_ws_disconnect(ws).await
     }
 
@@ -560,6 +572,12 @@ mod tests {
         assert_eq!(map_close_code(ErrorCode::RoomFull), 4009);
         assert_eq!(map_close_code(ErrorCode::SessionClosed), 4010);
         assert_eq!(map_close_code(ErrorCode::InvalidMessage), 4000);
+
+        assert_eq!(safe_close_code(1000), 1000);
+        assert_eq!(safe_close_code(4004), 4004);
+        assert_eq!(safe_close_code(1005), 1000);
+        assert_eq!(safe_close_code(1006), 1000);
+        assert_eq!(safe_close_code(1015), 1000);
 
         assert_eq!(seat_tag(Disc::Red), "red");
         assert_eq!(seat_tag(Disc::Yellow), "yellow");
