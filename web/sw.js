@@ -1,4 +1,4 @@
-const CACHE_NAME = 'connekt4-shell-v1';
+const CACHE_NAME = 'connekt4-shell-v2';
 
 const PRECACHE_URLS = [
   '/',

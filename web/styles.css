@@ -16,6 +16,13 @@
   --cobalt-deep: #0b2266;
   --cobalt-soft: rgba(27, 79, 216, 0.1);
 
+  --emerald: #157347;
+  --emerald-bright: #1c8c58;
+  --emerald-dark: #0e5232;
+  --emerald-deep: #082416;
+  --emerald-baize: #166c41;
+  --emerald-soft: rgba(21, 115, 71, 0.12);
+
   --red-top: #ff5a52;
   --red: #e53935;
   --red-dark: #b71c1c;
@@ -42,6 +49,7 @@
   --shadow-board: 0 20px 44px rgba(18, 57, 166, 0.24), 0 6px 14px rgba(24, 32, 51, 0.12);
 
   --board-w: min(94vw, 460px, calc((100dvh - 250px) * 7 / 6));
+  --othello-w: min(94vw, 430px, calc(100dvh - 216px));
 }
 
 *,
@@ -282,6 +290,29 @@ input {
   box-shadow: 0 2px 0 var(--cobalt-dark), 0 4px 10px rgba(27, 79, 216, 0.2);
 }
 
+.btn-primary.is-emerald,
+#btn-create-game[data-game="othello"],
+#view-game[data-game="othello"] .btn-primary {
+  background-color: var(--emerald);
+  background-image: linear-gradient(180deg, var(--emerald-bright) 0%, var(--emerald) 100%);
+  color: #ffffff;
+  box-shadow: 0 4px 0 var(--emerald-dark), 0 8px 18px rgba(21, 115, 71, 0.24);
+}
+
+.btn-primary.is-emerald:hover:not(:disabled),
+#btn-create-game[data-game="othello"]:hover:not(:disabled),
+#view-game[data-game="othello"] .btn-primary:hover:not(:disabled) {
+  background-color: #177c4d;
+  background-image: linear-gradient(180deg, #219b62 0%, #177c4d 100%);
+}
+
+.btn-primary.is-emerald:active:not(:disabled),
+#btn-create-game[data-game="othello"]:active:not(:disabled),
+#view-game[data-game="othello"] .btn-primary:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow: 0 2px 0 var(--emerald-dark), 0 4px 10px rgba(21, 115, 71, 0.2);
+}
+
 .btn-secondary {
   background-color: var(--surface-muted);
   color: var(--ink);
@@ -411,6 +442,100 @@ input {
   gap: 16px;
 }
 
+.game-picker {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.game-pick-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 64px;
+  padding: 12px;
+  border-radius: 16px;
+  background-color: #ffffff;
+  border: 1.5px solid var(--border-strong);
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation;
+  user-select: none;
+  transition: border-color 140ms ease, background-color 140ms ease, box-shadow 140ms ease, transform 100ms ease;
+}
+
+.game-pick-card:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.game-pick-card:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.game-pick-card[data-game="connect4"]:hover:not(:disabled) {
+  border-color: var(--cobalt);
+  background-color: var(--bg-highlight);
+}
+
+.game-pick-card[data-game="othello"]:hover:not(:disabled) {
+  border-color: var(--emerald);
+  background-color: var(--bg-highlight);
+}
+
+.game-pick-card[data-game="connect4"]:focus-visible {
+  outline: 2px solid var(--cobalt);
+  outline-offset: 2px;
+}
+
+.game-pick-card[data-game="othello"]:focus-visible {
+  outline: 2px solid var(--emerald);
+  outline-offset: 2px;
+}
+
+.game-pick-card[data-game="connect4"].is-selected {
+  border-color: var(--cobalt);
+  background-color: #f3f6fe;
+  box-shadow: 0 0 0 3px rgba(27, 79, 216, 0.14), 0 6px 14px rgba(27, 79, 216, 0.08);
+}
+
+.game-pick-card[data-game="othello"].is-selected {
+  border-color: var(--emerald);
+  background-color: #eff7f2;
+  box-shadow: 0 0 0 3px rgba(21, 115, 71, 0.16), 0 6px 14px rgba(21, 115, 71, 0.1);
+}
+
+.game-pick-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: 8px;
+  flex-shrink: 0;
+  display: block;
+}
+
+.game-pick-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.game-pick-title {
+  font-size: 14px;
+  font-weight: 800;
+  line-height: 1.15;
+  color: var(--ink);
+  white-space: nowrap;
+}
+
+.game-pick-sub {
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.2;
+  color: var(--slate);
+  white-space: nowrap;
+}
+
 .btn-create {
   width: 100%;
   min-height: 52px;
@@ -453,7 +578,7 @@ input {
 
 .code-input::placeholder {
   letter-spacing: 0.16em;
-  color: rgba(91, 100, 120, 0.45);
+  color: #6b7385;
 }
 
 .error-banner {
@@ -1110,14 +1235,401 @@ input {
   width: 100%;
 }
 
+/* =========================================================================
+   Othello Game Mode (#view-game[data-game="othello"])
+   ========================================================================= */
+
+#view-game[data-game="othello"] .preview-rail,
+#view-game[data-game="othello"] .board-frame,
+#view-game[data-game="othello"] .board-feet {
+  display: none;
+}
+
+#view-game[data-game="connect4"] .othello-board-frame,
+#view-game[data-game="connect4"] .disc-count-badge {
+  display: none;
+}
+
+.disc-count-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  height: 24px;
+  padding: 0 4px;
+  border-radius: var(--radius-pill);
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+
+.disc-count-black {
+  background-color: #1c222e;
+  color: #ffffff;
+  border: 1px solid #0b0e14;
+}
+
+.disc-count-white {
+  background-color: #f4f1e8;
+  color: var(--ink);
+  border: 1px solid rgba(24, 32, 51, 0.28);
+}
+
+#view-game[data-game="othello"] .swatch-red {
+  background-color: #141821;
+  background-image: radial-gradient(circle at 32% 28%, #343c4f 0%, #1c222e 54%, #0b0e14 100%);
+  box-shadow: inset 0 -2px 0 rgba(0, 0, 0, 0.55), inset 0 2px 3px rgba(255, 255, 255, 0.22);
+}
+
+#view-game[data-game="othello"] .swatch-yellow {
+  background-color: #f4f1e8;
+  background-image: radial-gradient(circle at 32% 28%, #ffffff 0%, #f6f3ea 56%, #d8d3c8 100%);
+  border: 1px solid rgba(24, 32, 51, 0.24);
+  box-shadow: inset 0 -2px 0 rgba(150, 142, 125, 0.4), inset 0 2px 3px rgba(255, 255, 255, 0.9);
+}
+
+#view-game[data-game="othello"] .player-card.is-active-turn.player-red {
+  border-color: #1c222e;
+  box-shadow: 0 0 0 3px rgba(21, 115, 71, 0.24), 0 6px 14px rgba(24, 32, 51, 0.08);
+}
+
+#view-game[data-game="othello"] .player-card.is-active-turn.player-yellow {
+  border-color: var(--emerald);
+  box-shadow: 0 0 0 3px rgba(21, 115, 71, 0.2), 0 6px 14px rgba(24, 32, 51, 0.08);
+}
+
+#view-game[data-game="othello"] .score-red-num {
+  color: var(--ink);
+}
+
+#view-game[data-game="othello"] .score-yellow-num {
+  color: var(--slate);
+}
+
+#view-game[data-game="othello"] .room-chip:hover {
+  border-color: var(--emerald);
+  color: var(--emerald-dark);
+}
+
+#view-game[data-game="othello"] .btn:focus-visible,
+#view-game[data-game="othello"] .exit-icon-btn:focus-visible,
+#view-game[data-game="othello"] .room-chip:focus-visible,
+#view-game[data-game="othello"] .btn-link-muted:focus-visible {
+  outline-color: var(--emerald);
+}
+
+#view-game[data-game="othello"] .turn-banner.is-your-turn {
+  background-color: var(--emerald);
+  border-color: var(--emerald-dark);
+  color: #ffffff;
+}
+
+#view-game[data-game="othello"] .turn-banner.is-win {
+  background-color: var(--surface-card);
+  border-color: var(--emerald);
+  color: var(--emerald-dark);
+}
+
+#view-game[data-game="othello"] .waiting-eyebrow {
+  color: var(--emerald-dark);
+}
+
+/* Othello 8x8 Board */
+.othello-board-frame {
+  position: relative;
+  width: var(--othello-w);
+  aspect-ratio: 1 / 1;
+  padding: 8px;
+  border-radius: 16px;
+  background-color: #0e3a24;
+  background-image: linear-gradient(160deg, #134a2e 0%, #0e3a24 55%, #082416 100%);
+  box-shadow:
+    0 20px 44px rgba(14, 58, 36, 0.28),
+    0 6px 14px rgba(24, 32, 51, 0.14),
+    inset 0 1px 1px rgba(255, 255, 255, 0.16),
+    inset 0 -3px 6px rgba(0, 0, 0, 0.35);
+  flex-shrink: 0;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.othello-baize {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border-radius: 12px;
+  overflow: hidden;
+  background-color: var(--emerald-baize);
+  background-image: radial-gradient(circle at 50% 45%, #1b7f4d 0%, #166c41 62%, #115734 100%);
+  box-shadow: inset 0 2px 8px rgba(4, 24, 14, 0.45);
+}
+
+.othello-grid {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  grid-template-rows: repeat(8, 1fr);
+  z-index: 1;
+}
+
+.othello-cell {
+  position: relative;
+  appearance: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  box-shadow: inset 0 0 0 0.5px rgba(7, 31, 19, 0.36);
+  background-color: transparent;
+  cursor: default;
+  perspective: 420px;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color 120ms ease;
+}
+
+.othello-cell.is-valid {
+  cursor: pointer;
+}
+
+.othello-cell.is-valid:hover {
+  background-color: rgba(255, 255, 255, 0.1);
+}
+
+.othello-cell.is-valid:focus-visible {
+  outline: 2px solid #fff8d6;
+  outline-offset: -3px;
+  background-color: rgba(255, 255, 255, 0.14);
+  z-index: 3;
+}
+
+.othello-hint-dot {
+  width: 30%;
+  height: 30%;
+  border-radius: 50%;
+  pointer-events: none;
+  transition: transform 140ms ease, opacity 140ms ease;
+}
+
+.othello-grid.is-valid-black .othello-hint-dot {
+  background-color: rgba(14, 20, 30, 0.42);
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.14);
+}
+
+.othello-grid.is-valid-white .othello-hint-dot {
+  background-color: rgba(255, 253, 246, 0.54);
+  box-shadow: 0 0 0 2px rgba(14, 58, 36, 0.24);
+}
+
+.othello-cell.is-valid:hover .othello-hint-dot,
+.othello-cell.is-valid:focus-visible .othello-hint-dot {
+  transform: scale(1.24);
+}
+
+.othello-star {
+  position: absolute;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background-color: #0b331f;
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.14);
+  transform: translate(-50%, -50%);
+  z-index: 2;
+  pointer-events: none;
+}
+
+.othello-star.star-tl {
+  left: 25%;
+  top: 25%;
+}
+
+.othello-star.star-tr {
+  left: 75%;
+  top: 25%;
+}
+
+.othello-star.star-bl {
+  left: 25%;
+  top: 75%;
+}
+
+.othello-star.star-br {
+  left: 75%;
+  top: 75%;
+}
+
+/* 3D Double-Sided Othello Disc */
+.othello-disc {
+  position: relative;
+  width: 82%;
+  height: 82%;
+  border-radius: 50%;
+  transform-style: preserve-3d;
+  transition: transform 340ms cubic-bezier(0.22, 0.9, 0.3, 1), opacity 220ms ease;
+  will-change: transform;
+  pointer-events: none;
+}
+
+.othello-disc.is-black {
+  transform: rotateY(0deg);
+}
+
+.othello-disc.is-white {
+  transform: rotateY(180deg);
+}
+
+.othello-disc.is-black.is-placed {
+  animation: othelloPlaceBlack 150ms cubic-bezier(0.2, 0.9, 0.3, 1);
+}
+
+.othello-disc.is-white.is-placed {
+  animation: othelloPlaceWhite 150ms cubic-bezier(0.2, 0.9, 0.3, 1);
+}
+
+@keyframes othelloPlaceBlack {
+  0% {
+    opacity: 0.45;
+    transform: scale(0.55) rotateY(0deg);
+  }
+  75% {
+    opacity: 1;
+    transform: scale(1.06) rotateY(0deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotateY(0deg);
+  }
+}
+
+@keyframes othelloPlaceWhite {
+  0% {
+    opacity: 0.45;
+    transform: scale(0.55) rotateY(180deg);
+  }
+  75% {
+    opacity: 1;
+    transform: scale(1.06) rotateY(180deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotateY(180deg);
+  }
+}
+
+.othello-disc.is-loser-disc {
+  opacity: 0.72;
+}
+
+.othello-disc.is-winner-disc .othello-face {
+  box-shadow: 0 0 0 2.5px #a7f3d0, 0 0 12px rgba(167, 243, 208, 0.65);
+}
+
+.othello-face {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.othello-face::before {
+  content: "";
+  position: absolute;
+  inset: 16%;
+  border-radius: 50%;
+}
+
+.othello-face.face-black {
+  transform: rotateY(0deg) translateZ(1px);
+  background-color: #141821;
+  background-image: radial-gradient(circle at 32% 28%, #343c4f 0%, #1c222e 48%, #0b0e14 100%);
+  box-shadow:
+    0 3px 6px rgba(4, 18, 10, 0.45),
+    inset 0 1px 2px rgba(255, 255, 255, 0.16),
+    inset 0 -3px 5px rgba(0, 0, 0, 0.55);
+}
+
+.othello-face.face-black::before {
+  border: 1.5px solid rgba(255, 255, 255, 0.08);
+  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.65);
+}
+
+.othello-face.face-white {
+  transform: rotateY(180deg) translateZ(1px);
+  background-color: #f4f1e8;
+  background-image: radial-gradient(circle at 32% 28%, #ffffff 0%, #f6f3ea 54%, #d8d3c8 100%);
+  box-shadow:
+    0 3px 6px rgba(4, 18, 10, 0.35),
+    inset 0 2px 3px rgba(255, 255, 255, 0.9),
+    inset 0 -3px 5px rgba(150, 142, 125, 0.45);
+}
+
+.othello-face.face-white::before {
+  border: 1.5px solid rgba(24, 32, 51, 0.08);
+  box-shadow: inset 0 2px 3px rgba(24, 32, 51, 0.14);
+}
+
+.othello-disc.is-last .othello-face.face-black::after {
+  content: "";
+  position: absolute;
+  inset: 41%;
+  border-radius: 50%;
+  background-color: rgba(255, 255, 255, 0.62);
+  box-shadow: 0 0 6px rgba(255, 255, 255, 0.72);
+}
+
+.othello-disc.is-last .othello-face.face-white::after {
+  content: "";
+  position: absolute;
+  inset: 41%;
+  border-radius: 50%;
+  background-color: rgba(24, 32, 51, 0.46);
+  box-shadow: 0 0 4px rgba(24, 32, 51, 0.25);
+}
+
 @media (max-width: 440px) {
   .studio-card {
     padding: 22px 18px;
   }
 
+  .game-pick-card {
+    padding: 8px;
+    gap: 8px;
+  }
+
+  .game-pick-icon {
+    width: 36px;
+    height: 36px;
+  }
+
   .player-card {
     padding: 6px 8px;
     gap: 6px;
+  }
+
+  #view-game[data-game="othello"] .game-header {
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1.35fr);
+    gap: 6px;
+  }
+
+  #view-game[data-game="othello"] .player-card {
+    padding: 6px 6px;
+    gap: 4px;
+  }
+
+  .disc-count-badge {
+    min-width: 20px;
+    height: 20px;
+    font-size: 11px;
   }
 
   .puck-swatch {
@@ -1150,7 +1662,14 @@ input {
   }
   .preview-puck,
   .btn,
-  .puck {
+  .puck,
+  .othello-disc,
+  .othello-hint-dot {
     transition: none;
   }
+  .othello-disc.is-black.is-placed,
+  .othello-disc.is-white.is-placed {
+    animation: none;
+  }
 }
+

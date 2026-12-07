@@ -316,7 +316,147 @@ async function run() {
   yellow.close();
   await sleep(50);
   console.log('✓ Exit closed session, notified partner, and blocked further joins (4010)');
+
+  await testOthelloSuite();
   console.log('\nALL E2E WEBSOCKET CHECKS PASSED');
+}
+
+async function testOthelloSuite() {
+  // 12. Create Othello room & inspect metadata
+  const createResp = await fetch(`${BASE_URL}/api/rooms`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ game: 'othello' }),
+  });
+  assert.equal(createResp.status, 201);
+  const created = await createResp.json();
+  assert(CODE_RE.test(created.code), `Unexpected Othello code: ${created.code}`);
+  assert.equal(created.game, 'othello');
+  const code = created.code;
+
+  const lookupResp = await fetch(`${BASE_URL}/api/rooms/${code}`);
+  assert.equal(lookupResp.status, 200);
+  const lookup = await lookupResp.json();
+  assert.equal(lookup.exists, true);
+  assert.equal(lookup.joinable, true);
+  assert.equal(lookup.status, 'waiting');
+  assert.equal(lookup.game, 'othello');
+  console.log(`✓ Created Othello room ${code}`);
+
+  // 13. Two players join -> initial 4 center discs + 4 legal moves
+  const black = new WsClient(`${WS_BASE}/ws/${code}?token=oth_b&name=Maya`);
+  await black.open();
+  let bSnap = await black.nextState();
+  assert.equal(bSnap.game, 'othello');
+  assert.equal(bSnap.you, 'red');
+  assert.equal(bSnap.status, 'waiting');
+  assert.deepEqual(bSnap.othello.counts, { red: 2, yellow: 2 });
+
+  const white = new WsClient(`${WS_BASE}/ws/${code}?token=oth_w&name=Liam`);
+  await white.open();
+  bSnap = await black.nextState((s) => s.status === 'playing');
+  let wSnap = await white.nextState((s) => s.status === 'playing');
+  assert.equal(wSnap.you, 'yellow');
+  assert.equal(bSnap.turn, 'red');
+  assert.equal(bSnap.round, 1);
+  assert.deepEqual(bSnap.othello.valid_moves, [
+    { row: 2, col: 3 },
+    { row: 3, col: 2 },
+    { row: 4, col: 5 },
+    { row: 5, col: 4 },
+  ]);
+  console.log('✓ Othello two-player join & initial 4-disc state verified');
+
+  // 14. Wrong-game drop & illegal Othello placement return errors + fresh state
+  black.sendJson({ type: 'drop', col: 3, expected_move_count: 0 });
+  const wrongErr = await black.nextJson();
+  assert.equal(wrongErr.type, 'error');
+  assert.equal(wrongErr.code, 'wrong_game');
+  await black.nextState();
+
+  black.sendJson({ type: 'place', row: 0, col: 0, expected_move_count: 0 });
+  const invErr = await black.nextJson();
+  assert.equal(invErr.type, 'error');
+  assert.equal(invErr.code, 'invalid_move');
+  await black.nextState();
+  console.log('✓ Othello wrong_game & invalid_move guards verified');
+
+  // 15. Play 9-move Othello wipeout -> verify auto-flip + win + score
+  const moves = [
+    [black, 2, 3],
+    [white, 2, 2],
+    [black, 2, 1],
+    [white, 1, 3],
+    [black, 0, 4],
+    [white, 5, 3],
+    [black, 6, 3],
+    [white, 2, 4],
+    [black, 3, 5],
+  ];
+
+  for (let i = 0; i < moves.length; i += 1) {
+    const [player, row, col] = moves[i];
+    player.sendJson({ type: 'place', row, col, expected_move_count: i });
+    const nextCount = i + 1;
+    bSnap = await black.nextState((s) => s.move_count === nextCount);
+    wSnap = await white.nextState((s) => s.move_count === nextCount);
+
+    if (i === 0) {
+      assert.equal(bSnap.othello.board[2][3], 'red');
+      assert.equal(bSnap.othello.board[3][3], 'red');
+      assert.deepEqual(bSnap.othello.last_flipped, [{ row: 3, col: 3 }]);
+      assert.deepEqual(bSnap.othello.counts, { red: 4, yellow: 1 });
+      assert.equal(bSnap.turn, 'yellow');
+    } else if (i === 1) {
+      assert.equal(wSnap.othello.board[2][2], 'yellow');
+      assert.equal(wSnap.othello.board[3][3], 'yellow');
+      assert.deepEqual(wSnap.othello.last_flipped, [{ row: 3, col: 3 }]);
+      assert.deepEqual(wSnap.othello.counts, { red: 3, yellow: 3 });
+      assert.equal(wSnap.turn, 'red');
+    }
+  }
+
+  assert.deepEqual(bSnap.status, { won: { winner: 'red' } });
+  assert.deepEqual(bSnap.scores, { red: 1, yellow: 0, draws: 0 });
+  assert.equal(bSnap.othello.counts.yellow, 0);
+  assert.equal(bSnap.winning_cells.length, bSnap.othello.counts.red);
+  console.log('✓ Othello automatic flipping & 9-move wipeout win verified');
+
+  // 16. Rematch alternates starter to White (yellow) with fresh 4 discs & preserved score
+  black.sendJson({ type: 'play_again' });
+  await black.nextState((s) => s.red && s.red.wants_rematch === true);
+  await white.nextState((s) => s.red && s.red.wants_rematch === true);
+
+  white.sendJson({ type: 'play_again' });
+  bSnap = await black.nextState((s) => s.status === 'playing' && s.round === 2);
+  wSnap = await white.nextState((s) => s.status === 'playing' && s.round === 2);
+  assert.equal(bSnap.turn, 'yellow');
+  assert.equal(bSnap.move_count, 0);
+  assert.deepEqual(bSnap.scores, { red: 1, yellow: 0, draws: 0 });
+  assert.deepEqual(wSnap.othello.counts, { red: 2, yellow: 2 });
+  assert.deepEqual(wSnap.othello.valid_moves, [
+    { row: 2, col: 4 },
+    { row: 3, col: 5 },
+    { row: 4, col: 2 },
+    { row: 5, col: 3 },
+  ]);
+  console.log('✓ Othello rematch reset board & alternated starter to White (Round 2)');
+
+  // 17. Exit Othello room closes session & returns 4010 on rejoin
+  white.sendJson({ type: 'exit' });
+  bSnap = await black.nextState((s) => s.status === 'closed');
+  assert.equal(bSnap.closed_by, 'Liam');
+
+  const rejoin = new WsClient(`${WS_BASE}/ws/${code}?token=oth_b&name=Maya`);
+  await rejoin.open();
+  const rejoinErr = await rejoin.nextJson();
+  assert.equal(rejoinErr.code, 'session_closed');
+  assert.equal((await rejoin.waitForClose()).code, 4010);
+
+  black.close();
+  white.close();
+  await sleep(50);
+  console.log('✓ Othello exit closed session & blocked rejoin (4010)');
 }
 
 run().catch((err) => {

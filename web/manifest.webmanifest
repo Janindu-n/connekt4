@@ -1,7 +1,7 @@
 {
   "name": "Connekt4",
   "short_name": "Connekt4",
-  "description": "Fast two-player Connect 4 tabletop web game with shareable 6-character room codes.",
+  "description": "Fast two-player Connect 4 & Othello tabletop web games with shareable 6-character room codes.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

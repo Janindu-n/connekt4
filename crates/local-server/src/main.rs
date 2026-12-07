@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use axum::body::Bytes;
 use axum::extract::ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{Path as AxumPath, Query, Request, State};
 use axum::http::{header, HeaderValue, StatusCode};
@@ -13,8 +14,8 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use game_core::{
-    generate_code_from_bytes, normalize_code, ClientMsg, Disc, ErrorCode, GameError, GameStatus,
-    RoomState, ServerMsg, CODE_LEN,
+    generate_code_from_bytes, normalize_code, ClientMsg, Disc, ErrorCode, GameError, GameKind,
+    GameStatus, RoomState, ServerMsg, CODE_LEN,
 };
 use serde::{Deserialize, Serialize};
 use tokio::net::TcpListener;
@@ -108,9 +109,16 @@ struct HealthResp {
     ok: bool,
 }
 
+#[derive(Deserialize, Default)]
+struct CreateRoomReq {
+    #[serde(default)]
+    game: GameKind,
+}
+
 #[derive(Serialize)]
 struct CreateRoomResp {
     code: String,
+    game: GameKind,
 }
 
 #[derive(Serialize)]
@@ -118,6 +126,7 @@ struct RoomStatusResp {
     exists: bool,
     joinable: bool,
     status: GameStatus,
+    game: GameKind,
 }
 
 #[derive(Serialize)]
@@ -193,7 +202,24 @@ async fn health_handler() -> Json<HealthResp> {
     Json(HealthResp { ok: true })
 }
 
-async fn create_room_handler(State(state): State<AppState>) -> (StatusCode, Json<CreateRoomResp>) {
+async fn create_room_handler(State(state): State<AppState>, body: Bytes) -> Response {
+    let game = if body.iter().all(|b| b.is_ascii_whitespace()) {
+        GameKind::Connect4
+    } else {
+        match serde_json::from_slice::<CreateRoomReq>(&body) {
+            Ok(req) => req.game,
+            Err(_) => {
+                return (
+                    StatusCode::BAD_REQUEST,
+                    Json(ApiErrorResp {
+                        error: "invalid_request",
+                    }),
+                )
+                    .into_response();
+            }
+        }
+    };
+
     let mut rooms = state.rooms.lock().expect("rooms lock poisoned");
     let now = now_ms();
     let code = loop {
@@ -202,8 +228,11 @@ async fn create_room_handler(State(state): State<AppState>) -> (StatusCode, Json
             break candidate;
         }
     };
-    rooms.insert(code.clone(), LiveRoom::new(RoomState::create(code.clone(), now)));
-    (StatusCode::CREATED, Json(CreateRoomResp { code }))
+    rooms.insert(
+        code.clone(),
+        LiveRoom::new(RoomState::create_with_game(code.clone(), game, now)),
+    );
+    (StatusCode::CREATED, Json(CreateRoomResp { code, game })).into_response()
 }
 
 async fn get_room_handler(
@@ -249,6 +278,7 @@ async fn get_room_handler(
             exists: true,
             joinable,
             status: room.state.status,
+            game: room.state.game,
         }),
     )
         .into_response()
@@ -425,7 +455,41 @@ fn handle_client_msg(
             Err(err) => {
                 let code_kind = err.code;
                 room.send_to_seat(seat, &err.into_server_msg());
-                if matches!(code_kind, ErrorCode::StaleMove | ErrorCode::NotYourTurn) {
+                if matches!(
+                    code_kind,
+                    ErrorCode::StaleMove
+                        | ErrorCode::NotYourTurn
+                        | ErrorCode::WrongGame
+                        | ErrorCode::InvalidMove
+                ) {
+                    let fresh = ServerMsg::State {
+                        snapshot: room.state.snapshot(seat),
+                    };
+                    room.send_to_seat(seat, &fresh);
+                }
+            }
+        },
+        ClientMsg::Place {
+            row,
+            col,
+            expected_move_count,
+        } => match room
+            .state
+            .apply_place(seat, row, col, expected_move_count, now)
+        {
+            Ok(()) => {
+                room.broadcast_state();
+            }
+            Err(err) => {
+                let code_kind = err.code;
+                room.send_to_seat(seat, &err.into_server_msg());
+                if matches!(
+                    code_kind,
+                    ErrorCode::StaleMove
+                        | ErrorCode::NotYourTurn
+                        | ErrorCode::WrongGame
+                        | ErrorCode::InvalidMove
+                ) {
                     let fresh = ServerMsg::State {
                         snapshot: room.state.snapshot(seat),
                     };
@@ -607,7 +671,7 @@ mod tests {
             serde_json::json!({ "error": "room_not_found" })
         );
 
-        // Create room -> 201
+        // Create room (default Connect 4) -> 201
         let res = app
             .clone()
             .oneshot(Request::post("/api/rooms").body(Body::empty()).unwrap())
@@ -615,8 +679,26 @@ mod tests {
             .unwrap();
         assert_eq!(res.status(), StatusCode::CREATED);
         let created = json_body(res).await;
+        assert_eq!(created["game"], "connect4");
         let code = created["code"].as_str().unwrap().to_string();
         assert_eq!(normalize_code(&code), Some(code.clone()));
+
+        // Invalid POST /api/rooms body -> 400
+        let res = app
+            .clone()
+            .oneshot(
+                Request::post("/api/rooms")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(r#"{"game":"invalid"}"#))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+        assert_eq!(
+            json_body(res).await,
+            serde_json::json!({ "error": "invalid_request" })
+        );
 
         // Lookup created room with lowercase+dash format
         let lower_dashed = format!("{}-{}", code[..3].to_lowercase(), code[3..].to_lowercase());
@@ -635,7 +717,8 @@ mod tests {
             serde_json::json!({
                 "exists": true,
                 "joinable": true,
-                "status": "waiting"
+                "status": "waiting",
+                "game": "connect4"
             })
         );
 
@@ -988,6 +1071,237 @@ mod tests {
                 assert!(snapshot.red.as_ref().unwrap().connected);
             }
             other => panic!("expected State update on disconnect, got {other:?}"),
+        }
+
+        let _ = std::fs::remove_dir_all(web_dir);
+    }
+
+    #[tokio::test]
+    async fn ws_othello_create_place_autoflip_and_rematch() {
+        use game_core::{CellPos, DiscCounts, LastMove, OthelloBoard};
+
+        let pos = |row: u8, col: u8| CellPos { row, col };
+
+        let web_dir = temp_web_dir("ws_othello");
+        let state = AppState::default();
+        let app = build_router(state.clone(), &web_dir);
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            axum::serve(listener, app).await.unwrap();
+        });
+
+        let created_res = build_router(state.clone(), &web_dir)
+            .oneshot(
+                Request::post("/api/rooms")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(r#"{"game":"othello"}"#))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(created_res.status(), StatusCode::CREATED);
+        let created_json = json_body(created_res).await;
+        assert_eq!(created_json["game"], "othello");
+        let code = created_json["code"].as_str().unwrap().to_string();
+
+        let status_res = build_router(state.clone(), &web_dir)
+            .oneshot(
+                Request::get(format!("/api/rooms/{code}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(status_res.status(), StatusCode::OK);
+        assert_eq!(
+            json_body(status_res).await,
+            serde_json::json!({
+                "exists": true,
+                "joinable": true,
+                "status": "waiting",
+                "game": "othello"
+            })
+        );
+
+        let (mut ws1, _) = connect_async(format!("ws://{addr}/ws/{code}?token=t1&name=Alice"))
+            .await
+            .unwrap();
+        match recv_server_msg(&mut ws1).await {
+            ServerMsg::State { snapshot } => {
+                assert_eq!(snapshot.game, GameKind::Othello);
+                assert_eq!(snapshot.status, GameStatus::Waiting);
+                assert_eq!(
+                    snapshot.othello.as_ref().unwrap().counts,
+                    DiscCounts { red: 2, yellow: 2 }
+                );
+            }
+            other => panic!("expected Waiting state, got {other:?}"),
+        }
+
+        let (mut ws2, _) = connect_async(format!("ws://{addr}/ws/{code}?token=t2&name=Bob"))
+            .await
+            .unwrap();
+        match (recv_server_msg(&mut ws1).await, recv_server_msg(&mut ws2).await) {
+            (ServerMsg::State { snapshot: a }, ServerMsg::State { snapshot: b }) => {
+                assert_eq!(a.status, GameStatus::Playing);
+                assert_eq!(b.status, GameStatus::Playing);
+                assert_eq!(a.turn, Disc::Red);
+                let oth = a.othello.as_ref().unwrap();
+                assert_eq!(oth.counts, DiscCounts { red: 2, yellow: 2 });
+                assert_eq!(
+                    oth.valid_moves,
+                    vec![pos(2, 3), pos(3, 2), pos(4, 5), pos(5, 4)]
+                );
+            }
+            other => panic!("expected initial Playing states, got {other:?}"),
+        }
+
+        // Drop in Othello room -> WrongGame + fresh State
+        ws1.send(TsMessage::Text(
+            serde_json::to_string(&ClientMsg::Drop {
+                col: 3,
+                expected_move_count: Some(0),
+            })
+            .unwrap()
+            .into(),
+        ))
+        .await
+        .unwrap();
+        match recv_server_msg(&mut ws1).await {
+            ServerMsg::Error { code, .. } => assert_eq!(code, ErrorCode::WrongGame),
+            other => panic!("expected WrongGame error, got {other:?}"),
+        }
+        match recv_server_msg(&mut ws1).await {
+            ServerMsg::State { snapshot } => assert_eq!(snapshot.move_count, 0),
+            other => panic!("expected fresh State after WrongGame, got {other:?}"),
+        }
+
+        // Illegal Place -> InvalidMove + fresh State
+        ws1.send(TsMessage::Text(
+            serde_json::to_string(&ClientMsg::Place {
+                row: 0,
+                col: 0,
+                expected_move_count: Some(0),
+            })
+            .unwrap()
+            .into(),
+        ))
+        .await
+        .unwrap();
+        match recv_server_msg(&mut ws1).await {
+            ServerMsg::Error { code, .. } => assert_eq!(code, ErrorCode::InvalidMove),
+            other => panic!("expected InvalidMove error, got {other:?}"),
+        }
+        match recv_server_msg(&mut ws1).await {
+            ServerMsg::State { snapshot } => assert_eq!(snapshot.move_count, 0),
+            other => panic!("expected fresh State after InvalidMove, got {other:?}"),
+        }
+
+        // Move 1: Red places (2, 3) -> flips (3, 3)
+        ws1.send(TsMessage::Text(
+            serde_json::to_string(&ClientMsg::Place {
+                row: 2,
+                col: 3,
+                expected_move_count: Some(0),
+            })
+            .unwrap()
+            .into(),
+        ))
+        .await
+        .unwrap();
+        match (recv_server_msg(&mut ws1).await, recv_server_msg(&mut ws2).await) {
+            (ServerMsg::State { snapshot: a }, ServerMsg::State { snapshot: b }) => {
+                assert_eq!(a.move_count, 1);
+                assert_eq!(a.turn, Disc::Yellow);
+                assert_eq!(
+                    a.last_move,
+                    Some(LastMove {
+                        row: 2,
+                        col: 3,
+                        disc: Disc::Red,
+                    })
+                );
+                let oth = b.othello.as_ref().unwrap();
+                assert_eq!(oth.board[2][3], Some(Disc::Red));
+                assert_eq!(oth.board[3][3], Some(Disc::Red));
+                assert_eq!(oth.last_flipped, vec![pos(3, 3)]);
+                assert_eq!(oth.counts, DiscCounts { red: 4, yellow: 1 });
+                assert_eq!(oth.valid_moves, vec![pos(2, 2), pos(2, 4), pos(4, 2)]);
+            }
+            other => panic!("expected States after move 1, got {other:?}"),
+        }
+
+        // Finish a 9-move Othello wipeout so Red wins cleanly
+        let remaining_moves: [(Disc, u8, u8, u8); 8] = [
+            (Disc::Yellow, 2, 2, 1),
+            (Disc::Red, 2, 1, 2),
+            (Disc::Yellow, 1, 3, 3),
+            (Disc::Red, 0, 4, 4),
+            (Disc::Yellow, 5, 3, 5),
+            (Disc::Red, 6, 3, 6),
+            (Disc::Yellow, 2, 4, 7),
+            (Disc::Red, 3, 5, 8),
+        ];
+
+        for (seat, row, col, expected_move_count) in remaining_moves {
+            let payload = serde_json::to_string(&ClientMsg::Place {
+                row,
+                col,
+                expected_move_count: Some(expected_move_count),
+            })
+            .unwrap();
+            match seat {
+                Disc::Red => ws1.send(TsMessage::Text(payload.into())).await.unwrap(),
+                Disc::Yellow => ws2.send(TsMessage::Text(payload.into())).await.unwrap(),
+            }
+            let s1 = recv_server_msg(&mut ws1).await;
+            let s2 = recv_server_msg(&mut ws2).await;
+            if expected_move_count == 8 {
+                match (s1, s2) {
+                    (ServerMsg::State { snapshot: a }, ServerMsg::State { snapshot: b }) => {
+                        assert_eq!(a.status, GameStatus::Won { winner: Disc::Red });
+                        assert_eq!(b.status, GameStatus::Won { winner: Disc::Red });
+                        assert_eq!(a.scores.red, 1);
+                        assert_eq!(a.othello.as_ref().unwrap().counts.yellow, 0);
+                    }
+                    other => panic!("expected Red Won states, got {other:?}"),
+                }
+            }
+        }
+
+        // Rematch: both request PlayAgain -> round 2 starts with Yellow (White)
+        ws1.send(TsMessage::Text(
+            serde_json::to_string(&ClientMsg::PlayAgain).unwrap().into(),
+        ))
+        .await
+        .unwrap();
+        let _ = recv_server_msg(&mut ws1).await;
+        let _ = recv_server_msg(&mut ws2).await;
+
+        ws2.send(TsMessage::Text(
+            serde_json::to_string(&ClientMsg::PlayAgain).unwrap().into(),
+        ))
+        .await
+        .unwrap();
+        match (recv_server_msg(&mut ws1).await, recv_server_msg(&mut ws2).await) {
+            (ServerMsg::State { snapshot: a }, ServerMsg::State { snapshot: b }) => {
+                assert_eq!(a.status, GameStatus::Playing);
+                assert_eq!(a.round, 2);
+                assert_eq!(a.turn, Disc::Yellow);
+                assert_eq!(a.move_count, 0);
+                assert_eq!(a.scores.red, 1);
+                let oth = b.othello.as_ref().unwrap();
+                assert_eq!(oth.board, OthelloBoard::initial().0);
+                assert_eq!(oth.counts, DiscCounts { red: 2, yellow: 2 });
+                assert!(oth.last_flipped.is_empty());
+                assert_eq!(oth.passed_by, None);
+                assert_eq!(
+                    oth.valid_moves,
+                    vec![pos(2, 4), pos(3, 5), pos(4, 2), pos(5, 3)]
+                );
+            }
+            other => panic!("expected round 2 Othello states, got {other:?}"),
         }
 
         let _ = std::fs::remove_dir_all(web_dir);

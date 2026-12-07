@@ -3,12 +3,27 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 
 use crate::board::{CellPos, Disc};
+use crate::othello::{DiscCounts, OTHELLO_SIZE};
 use crate::{COLS, ROWS};
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GameKind {
+    #[default]
+    Connect4,
+    Othello,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ClientMsg {
     Drop {
+        col: u8,
+        #[serde(default)]
+        expected_move_count: Option<u8>,
+    },
+    Place {
+        row: u8,
         col: u8,
         #[serde(default)]
         expected_move_count: Option<u8>,
@@ -27,6 +42,7 @@ impl ClientMsg {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
+#[allow(clippy::large_enum_variant)]
 pub enum ServerMsg {
     State { snapshot: RoomSnapshot },
     Error { code: ErrorCode, message: String },
@@ -48,6 +64,8 @@ pub enum ErrorCode {
     NotYourTurn,
     InvalidColumn,
     ColumnFull,
+    InvalidMove,
+    WrongGame,
     StaleMove,
     InvalidMessage,
 }
@@ -120,12 +138,25 @@ pub struct Scoreboard {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OthelloSnapshot {
+    pub board: [[Option<Disc>; OTHELLO_SIZE]; OTHELLO_SIZE],
+    pub valid_moves: Vec<CellPos>,
+    pub last_flipped: Vec<CellPos>,
+    pub counts: DiscCounts,
+    pub passed_by: Option<Disc>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RoomSnapshot {
     pub code: String,
     pub you: Disc,
     pub red: Option<PlayerPublic>,
     pub yellow: Option<PlayerPublic>,
+    #[serde(default)]
+    pub game: GameKind,
     pub board: [[Option<Disc>; COLS]; ROWS],
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub othello: Option<OthelloSnapshot>,
     pub turn: Disc,
     pub round: u32,
     pub move_count: u8,
@@ -139,6 +170,7 @@ pub struct RoomSnapshot {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::othello::OthelloBoard;
 
     #[test]
     fn client_msg_deserializes_with_and_without_expected_move_count() {
@@ -158,6 +190,29 @@ mod tests {
             ClientMsg::Drop {
                 col: 4,
                 expected_move_count: Some(7),
+            }
+        );
+
+        let place_no_count: ClientMsg =
+            serde_json::from_str(r#"{"type":"place","row":2,"col":3}"#).unwrap();
+        assert_eq!(
+            place_no_count,
+            ClientMsg::Place {
+                row: 2,
+                col: 3,
+                expected_move_count: None,
+            }
+        );
+
+        let place_with_count: ClientMsg =
+            serde_json::from_str(r#"{"type":"place","row":4,"col":5,"expected_move_count":12}"#)
+                .unwrap();
+        assert_eq!(
+            place_with_count,
+            ClientMsg::Place {
+                row: 4,
+                col: 5,
+                expected_move_count: Some(12),
             }
         );
 
@@ -185,6 +240,15 @@ mod tests {
         assert_eq!(json["message"], "stale move");
 
         assert_eq!(
+            serde_json::to_value(ErrorCode::InvalidMove).unwrap(),
+            serde_json::json!("invalid_move")
+        );
+        assert_eq!(
+            serde_json::to_value(ErrorCode::WrongGame).unwrap(),
+            serde_json::json!("wrong_game")
+        );
+
+        assert_eq!(
             serde_json::to_value(GameStatus::Waiting).unwrap(),
             serde_json::json!("waiting")
         );
@@ -192,5 +256,62 @@ mod tests {
             serde_json::to_value(GameStatus::Won { winner: Disc::Red }).unwrap(),
             serde_json::json!({"won": {"winner": "red"}})
         );
+    }
+
+    #[test]
+    fn game_kind_and_othello_snapshot_serde() {
+        assert_eq!(GameKind::default(), GameKind::Connect4);
+        assert_eq!(
+            serde_json::to_value(GameKind::Connect4).unwrap(),
+            serde_json::json!("connect4")
+        );
+        assert_eq!(
+            serde_json::to_value(GameKind::Othello).unwrap(),
+            serde_json::json!("othello")
+        );
+        assert_eq!(
+            serde_json::from_str::<GameKind>(r#""connect4""#).unwrap(),
+            GameKind::Connect4
+        );
+        assert_eq!(
+            serde_json::from_str::<GameKind>(r#""othello""#).unwrap(),
+            GameKind::Othello
+        );
+
+        let board = OthelloBoard::initial();
+        let othello_snap = OthelloSnapshot {
+            board: board.0,
+            valid_moves: board.legal_moves(Disc::Red),
+            last_flipped: vec![CellPos { row: 3, col: 3 }],
+            counts: board.counts(),
+            passed_by: Some(Disc::Yellow),
+        };
+        let raw = serde_json::to_string(&othello_snap).unwrap();
+        let back: OthelloSnapshot = serde_json::from_str(&raw).unwrap();
+        assert_eq!(back, othello_snap);
+
+        // Legacy Connect 4 snapshot without `game` or `othello` deserializes cleanly
+        let legacy_json = serde_json::json!({
+            "code": "ABC234",
+            "you": "red",
+            "red": null,
+            "yellow": null,
+            "board": crate::board::Board::new().0,
+            "turn": "red",
+            "round": 0,
+            "move_count": 0,
+            "last_move": null,
+            "winning_cells": [],
+            "status": "waiting",
+            "scores": { "red": 0, "yellow": 0, "draws": 0 },
+            "closed_by": null
+        });
+        let parsed: RoomSnapshot = serde_json::from_value(legacy_json).unwrap();
+        assert_eq!(parsed.game, GameKind::Connect4);
+        assert_eq!(parsed.othello, None);
+        // Serializing Connect 4 snapshot omits `othello` when None
+        let reserialized = serde_json::to_value(&parsed).unwrap();
+        assert!(reserialized.get("othello").is_none());
+        assert_eq!(reserialized["game"], "connect4");
     }
 }

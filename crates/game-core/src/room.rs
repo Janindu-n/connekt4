@@ -1,8 +1,10 @@
 use serde::{Deserialize, Serialize};
 
 use crate::board::{Board, CellPos, Disc};
+use crate::othello::OthelloBoard;
 use crate::protocol::{
-    ErrorCode, GameError, GameStatus, LastMove, PlayerPublic, RoomSnapshot, Scoreboard,
+    ErrorCode, GameError, GameKind, GameStatus, LastMove, OthelloSnapshot, PlayerPublic,
+    RoomSnapshot, Scoreboard,
 };
 use crate::{CODE_ALPHABET, CODE_LEN};
 
@@ -71,14 +73,22 @@ impl PlayerSlot {
 pub struct RoomState {
     pub created: bool,
     pub code: String,
+    #[serde(default)]
+    pub game: GameKind,
     pub red: Option<PlayerSlot>,
     pub yellow: Option<PlayerSlot>,
     pub board: Board,
+    #[serde(default)]
+    pub othello: Option<OthelloBoard>,
     pub turn: Disc,
     pub round_starter: Disc,
     pub round: u32,
     pub move_count: u8,
     pub last_move: Option<LastMove>,
+    #[serde(default)]
+    pub last_flipped: Vec<CellPos>,
+    #[serde(default)]
+    pub passed_by: Option<Disc>,
     pub winning_cells: Vec<CellPos>,
     pub status: GameStatus,
     pub scores: Scoreboard,
@@ -92,14 +102,18 @@ impl Default for RoomState {
         Self {
             created: false,
             code: String::new(),
+            game: GameKind::Connect4,
             red: None,
             yellow: None,
             board: Board::new(),
+            othello: None,
             turn: Disc::Red,
             round_starter: Disc::Red,
             round: 0,
             move_count: 0,
             last_move: None,
+            last_flipped: Vec::new(),
+            passed_by: None,
             winning_cells: Vec::new(),
             status: GameStatus::Waiting,
             scores: Scoreboard::default(),
@@ -112,9 +126,15 @@ impl Default for RoomState {
 
 impl RoomState {
     pub fn create(code: String, now_ms: u64) -> Self {
+        Self::create_with_game(code, GameKind::Connect4, now_ms)
+    }
+
+    pub fn create_with_game(code: String, game: GameKind, now_ms: u64) -> Self {
         Self {
             created: true,
             code,
+            game,
+            othello: (game == GameKind::Othello).then(OthelloBoard::initial),
             last_activity_ms: now_ms,
             ..Self::default()
         }
@@ -208,6 +228,13 @@ impl RoomState {
         expected_move_count: Option<u8>,
         now_ms: u64,
     ) -> Result<(), GameError> {
+        if self.game != GameKind::Connect4 {
+            return Err(GameError::new(
+                ErrorCode::WrongGame,
+                "This room is not a Connect 4 game",
+            ));
+        }
+
         if self.status != GameStatus::Playing {
             return Err(GameError::new(
                 ErrorCode::GameNotActive,
@@ -263,6 +290,93 @@ impl RoomState {
         Ok(())
     }
 
+    pub fn apply_place(
+        &mut self,
+        seat: Disc,
+        row: u8,
+        col: u8,
+        expected_move_count: Option<u8>,
+        now_ms: u64,
+    ) -> Result<(), GameError> {
+        if self.game != GameKind::Othello {
+            return Err(GameError::new(
+                ErrorCode::WrongGame,
+                "This room is not an Othello game",
+            ));
+        }
+
+        if self.status != GameStatus::Playing {
+            return Err(GameError::new(
+                ErrorCode::GameNotActive,
+                "Game is not currently active",
+            ));
+        }
+
+        if seat != self.turn {
+            return Err(GameError::new(
+                ErrorCode::NotYourTurn,
+                "It is not your turn",
+            ));
+        }
+
+        if let Some(expected) = expected_move_count {
+            if expected != self.move_count {
+                return Err(GameError::new(
+                    ErrorCode::StaleMove,
+                    format!(
+                        "Move count mismatch: expected {expected}, actual {}",
+                        self.move_count
+                    ),
+                ));
+            }
+        }
+
+        let othello = self.othello.as_mut().ok_or_else(|| {
+            GameError::new(ErrorCode::WrongGame, "Othello board is not initialized")
+        })?;
+
+        let flipped = othello.place_disc(row as usize, col as usize, seat)?;
+
+        self.move_count = self.move_count.saturating_add(1);
+        self.last_move = Some(LastMove {
+            row,
+            col,
+            disc: seat,
+        });
+        self.last_flipped = flipped;
+        self.last_activity_ms = now_ms;
+
+        let next = seat.other();
+        let next_moves = othello.legal_moves(next);
+        if !next_moves.is_empty() {
+            self.turn = next;
+            self.passed_by = None;
+        } else if !othello.legal_moves(seat).is_empty() {
+            self.turn = seat;
+            self.passed_by = Some(next);
+        } else {
+            self.passed_by = None;
+            let c = othello.counts();
+            if c.red > c.yellow {
+                self.status = GameStatus::Won { winner: Disc::Red };
+                self.scores.red += 1;
+                self.winning_cells = othello.cells_for(Disc::Red);
+            } else if c.yellow > c.red {
+                self.status = GameStatus::Won {
+                    winner: Disc::Yellow,
+                };
+                self.scores.yellow += 1;
+                self.winning_cells = othello.cells_for(Disc::Yellow);
+            } else {
+                self.status = GameStatus::Draw;
+                self.scores.draws += 1;
+                self.winning_cells.clear();
+            }
+        }
+
+        Ok(())
+    }
+
     pub fn request_rematch(&mut self, seat: Disc, now_ms: u64) -> Result<(), GameError> {
         if !matches!(self.status, GameStatus::Won { .. } | GameStatus::Draw) {
             return Err(GameError::new(
@@ -281,8 +395,11 @@ impl RoomState {
 
         if both_want {
             self.board = Board::new();
+            self.othello = (self.game == GameKind::Othello).then(OthelloBoard::initial);
             self.move_count = 0;
             self.last_move = None;
+            self.last_flipped.clear();
+            self.passed_by = None;
             self.winning_cells.clear();
             if let Some(p) = self.red.as_mut() {
                 p.wants_rematch = false;
@@ -326,7 +443,19 @@ impl RoomState {
             you,
             red: self.red.as_ref().map(PlayerSlot::to_public),
             yellow: self.yellow.as_ref().map(PlayerSlot::to_public),
+            game: self.game,
             board: self.board.0,
+            othello: self.othello.as_ref().map(|b| OthelloSnapshot {
+                board: b.0,
+                valid_moves: if self.status == GameStatus::Playing {
+                    b.legal_moves(self.turn)
+                } else {
+                    Vec::new()
+                },
+                last_flipped: self.last_flipped.clone(),
+                counts: b.counts(),
+                passed_by: self.passed_by,
+            }),
             turn: self.turn,
             round: self.round,
             move_count: self.move_count,
@@ -372,6 +501,11 @@ impl RoomState {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::othello::{DiscCounts, OTHELLO_SIZE};
+
+    fn pos(row: u8, col: u8) -> CellPos {
+        CellPos { row, col }
+    }
 
     #[test]
     fn code_normalization_and_generation() {
@@ -603,5 +737,322 @@ mod tests {
         assert_eq!(snap.you, Disc::Yellow);
         assert_eq!(snap.closed_by.as_deref(), Some("Alice"));
         assert_eq!(snap.status, GameStatus::Closed);
+    }
+
+    #[test]
+    fn othello_join_initial_state_and_place_autoflip() {
+        let mut room = RoomState::create_with_game("OTH234".to_string(), GameKind::Othello, 1000);
+        assert_eq!(room.game, GameKind::Othello);
+
+        room.join_or_reconnect("r", "Alice", 1001).unwrap();
+        let waiting_snap = room.snapshot(Disc::Red);
+        assert_eq!(waiting_snap.game, GameKind::Othello);
+        assert_eq!(waiting_snap.status, GameStatus::Waiting);
+        let waiting_oth = waiting_snap.othello.unwrap();
+        assert_eq!(waiting_oth.counts, DiscCounts { red: 2, yellow: 2 });
+        assert!(waiting_oth.valid_moves.is_empty());
+
+        room.join_or_reconnect("y", "Bob", 1002).unwrap();
+        let start_snap = room.snapshot(Disc::Red);
+        assert_eq!(start_snap.status, GameStatus::Playing);
+        assert_eq!(start_snap.turn, Disc::Red);
+        let start_oth = start_snap.othello.unwrap();
+        assert_eq!(start_oth.counts, DiscCounts { red: 2, yellow: 2 });
+        assert_eq!(
+            start_oth.valid_moves,
+            vec![pos(2, 3), pos(3, 2), pos(4, 5), pos(5, 4)]
+        );
+        assert!(start_oth.last_flipped.is_empty());
+        assert_eq!(start_oth.passed_by, None);
+
+        // Red plays (2, 3) -> automatically flips (3, 3)
+        room.apply_place(Disc::Red, 2, 3, Some(0), 1003).unwrap();
+        assert_eq!(room.move_count, 1);
+        assert_eq!(room.turn, Disc::Yellow);
+        assert_eq!(
+            room.last_move,
+            Some(LastMove {
+                row: 2,
+                col: 3,
+                disc: Disc::Red,
+            })
+        );
+
+        let after_snap = room.snapshot(Disc::Yellow);
+        let after_oth = after_snap.othello.unwrap();
+        assert_eq!(after_oth.board[2][3], Some(Disc::Red));
+        assert_eq!(after_oth.board[3][3], Some(Disc::Red));
+        assert_eq!(after_oth.last_flipped, vec![pos(3, 3)]);
+        assert_eq!(after_oth.counts, DiscCounts { red: 4, yellow: 1 });
+        assert_eq!(after_oth.valid_moves, vec![pos(2, 2), pos(2, 4), pos(4, 2)]);
+        assert_eq!(after_oth.passed_by, None);
+    }
+
+    #[test]
+    fn othello_and_connect4_validation_and_wrong_game_errors() {
+        // Connect 4 room rejects apply_place with WrongGame
+        let mut c4_room = RoomState::create("C4ROOM".to_string(), 100);
+        c4_room.join_or_reconnect("r", "A", 101).unwrap();
+        c4_room.join_or_reconnect("y", "B", 102).unwrap();
+        assert_eq!(
+            c4_room.apply_place(Disc::Red, 2, 3, Some(0), 103).unwrap_err().code,
+            ErrorCode::WrongGame
+        );
+
+        // Othello room checks
+        let mut oth_room = RoomState::create_with_game("OTH345".to_string(), GameKind::Othello, 200);
+        oth_room.join_or_reconnect("r", "A", 201).unwrap();
+
+        // Waiting -> GameNotActive
+        assert_eq!(
+            oth_room.apply_place(Disc::Red, 2, 3, None, 202).unwrap_err().code,
+            ErrorCode::GameNotActive
+        );
+
+        oth_room.join_or_reconnect("y", "B", 203).unwrap();
+
+        // apply_drop rejected with WrongGame
+        assert_eq!(
+            oth_room.apply_drop(Disc::Red, 3, Some(0), 204).unwrap_err().code,
+            ErrorCode::WrongGame
+        );
+
+        // Wrong turn -> NotYourTurn
+        assert_eq!(
+            oth_room
+                .apply_place(Disc::Yellow, 2, 4, Some(0), 205)
+                .unwrap_err()
+                .code,
+            ErrorCode::NotYourTurn
+        );
+
+        // Stale move count -> StaleMove
+        assert_eq!(
+            oth_room
+                .apply_place(Disc::Red, 2, 3, Some(1), 206)
+                .unwrap_err()
+                .code,
+            ErrorCode::StaleMove
+        );
+
+        // Illegal placement -> InvalidMove, leaves move_count & turn unchanged
+        assert_eq!(
+            oth_room
+                .apply_place(Disc::Red, 0, 0, Some(0), 207)
+                .unwrap_err()
+                .code,
+            ErrorCode::InvalidMove
+        );
+        assert_eq!(oth_room.move_count, 0);
+        assert_eq!(oth_room.turn, Disc::Red);
+    }
+
+    #[test]
+    fn othello_forced_single_player_pass_and_wipeout_win() {
+        let mut room = RoomState::create_with_game("PASS23".to_string(), GameKind::Othello, 100);
+        room.join_or_reconnect("r", "Alice", 101).unwrap();
+        room.join_or_reconnect("y", "Bob", 102).unwrap();
+
+        let mut grid = [[None; OTHELLO_SIZE]; OTHELLO_SIZE];
+        grid[0][0] = Some(Disc::Red);
+        grid[0][1] = Some(Disc::Yellow);
+        grid[7][0] = Some(Disc::Red);
+        grid[7][1] = Some(Disc::Yellow);
+        room.othello = Some(OthelloBoard(grid));
+
+        // Red plays (0, 2) -> flips (0, 1); Yellow has 0 legal moves, Red can play (7, 2)
+        room.apply_place(Disc::Red, 0, 2, Some(0), 103).unwrap();
+        assert_eq!(room.status, GameStatus::Playing);
+        assert_eq!(room.turn, Disc::Red);
+        assert_eq!(room.passed_by, Some(Disc::Yellow));
+
+        let snap = room.snapshot(Disc::Yellow);
+        let oth = snap.othello.unwrap();
+        assert_eq!(oth.passed_by, Some(Disc::Yellow));
+        assert_eq!(oth.valid_moves, vec![pos(7, 2)]);
+        assert_eq!(oth.counts, DiscCounts { red: 4, yellow: 1 });
+
+        // Yellow still cannot play out of turn
+        assert_eq!(
+            room.apply_place(Disc::Yellow, 7, 2, Some(1), 104)
+                .unwrap_err()
+                .code,
+            ErrorCode::NotYourTurn
+        );
+
+        // Red plays (7, 2) -> flips (7, 1) -> wipeout! Neither player has moves -> Red wins
+        room.apply_place(Disc::Red, 7, 2, Some(1), 105).unwrap();
+        assert_eq!(room.status, GameStatus::Won { winner: Disc::Red });
+        assert_eq!(room.passed_by, None);
+        assert_eq!(room.scores.red, 1);
+        assert_eq!(room.scores.yellow, 0);
+        assert_eq!(room.scores.draws, 0);
+        assert_eq!(
+            room.winning_cells,
+            vec![
+                pos(0, 0),
+                pos(0, 1),
+                pos(0, 2),
+                pos(7, 0),
+                pos(7, 1),
+                pos(7, 2)
+            ]
+        );
+        let end_snap = room.snapshot(Disc::Red);
+        assert!(end_snap.othello.unwrap().valid_moves.is_empty());
+    }
+
+    #[test]
+    fn othello_double_pass_yellow_win_and_full_board_draw() {
+        // 1) Double-pass with discs of both colors remaining -> Yellow wins
+        let mut room = RoomState::create_with_game("YELW23".to_string(), GameKind::Othello, 100);
+        room.join_or_reconnect("r", "Alice", 101).unwrap();
+        room.join_or_reconnect("y", "Bob", 102).unwrap();
+
+        let mut grid = [[None; OTHELLO_SIZE]; OTHELLO_SIZE];
+        grid[0][0] = Some(Disc::Red);
+        grid[0][1] = Some(Disc::Yellow);
+        grid[7][0] = Some(Disc::Yellow);
+        grid[7][1] = Some(Disc::Yellow);
+        grid[7][2] = Some(Disc::Yellow);
+        grid[7][3] = Some(Disc::Yellow);
+        room.othello = Some(OthelloBoard(grid));
+
+        room.apply_place(Disc::Red, 0, 2, Some(0), 103).unwrap();
+        assert_eq!(room.status, GameStatus::Won { winner: Disc::Yellow });
+        assert_eq!(room.passed_by, None);
+        assert_eq!(room.scores.yellow, 1);
+        assert_eq!(
+            room.winning_cells,
+            vec![pos(7, 0), pos(7, 1), pos(7, 2), pos(7, 3)]
+        );
+        let snap = room.snapshot(Disc::Yellow);
+        assert_eq!(snap.othello.unwrap().counts, DiscCounts { red: 3, yellow: 4 });
+
+        // 2) Full-board 32-32 Draw
+        let mut draw_room =
+            RoomState::create_with_game("DRAW23".to_string(), GameKind::Othello, 200);
+        draw_room.join_or_reconnect("r", "Alice", 201).unwrap();
+        draw_room.join_or_reconnect("y", "Bob", 202).unwrap();
+
+        let mut draw_grid = [[Some(Disc::Yellow); OTHELLO_SIZE]; OTHELLO_SIZE];
+        // Place 30 Red discs (24 in rows 0..3, 3 in row 3, plus anchors around (7,7))
+        for row in draw_grid.iter_mut().take(3) {
+            for cell in row.iter_mut() {
+                *cell = Some(Disc::Red);
+            }
+        }
+        draw_grid[3][0] = Some(Disc::Red);
+        draw_grid[3][1] = Some(Disc::Red);
+        draw_grid[3][2] = Some(Disc::Red);
+        draw_grid[6][6] = Some(Disc::Red);
+        draw_grid[6][7] = Some(Disc::Red);
+        draw_grid[7][5] = Some(Disc::Red);
+        draw_grid[7][7] = None; // Empty cell to be filled by Red, flipping (7, 6) from Yellow -> Red
+
+        draw_room.othello = Some(OthelloBoard(draw_grid));
+        draw_room.apply_place(Disc::Red, 7, 7, Some(0), 203).unwrap();
+        assert_eq!(draw_room.status, GameStatus::Draw);
+        assert_eq!(draw_room.scores.draws, 1);
+        assert!(draw_room.winning_cells.is_empty());
+        assert_eq!(draw_room.passed_by, None);
+        let draw_snap = draw_room.snapshot(Disc::Red);
+        assert_eq!(
+            draw_snap.othello.unwrap().counts,
+            DiscCounts {
+                red: 32,
+                yellow: 32,
+            }
+        );
+    }
+
+    #[test]
+    fn othello_rematch_resets_board_alternates_starter_and_keeps_scores() {
+        let mut room = RoomState::create_with_game("REM234".to_string(), GameKind::Othello, 100);
+        room.join_or_reconnect("r", "Alice", 101).unwrap();
+        room.join_or_reconnect("y", "Bob", 102).unwrap();
+
+        let mut grid = [[None; OTHELLO_SIZE]; OTHELLO_SIZE];
+        grid[0][0] = Some(Disc::Red);
+        grid[0][1] = Some(Disc::Yellow);
+        room.othello = Some(OthelloBoard(grid));
+
+        room.apply_place(Disc::Red, 0, 2, Some(0), 103).unwrap();
+        assert_eq!(room.status, GameStatus::Won { winner: Disc::Red });
+        assert_eq!(room.scores.red, 1);
+
+        room.request_rematch(Disc::Red, 104).unwrap();
+        room.request_rematch(Disc::Yellow, 105).unwrap();
+
+        assert_eq!(room.status, GameStatus::Playing);
+        assert_eq!(room.round, 2);
+        assert_eq!(room.round_starter, Disc::Yellow);
+        assert_eq!(room.turn, Disc::Yellow);
+        assert_eq!(room.move_count, 0);
+        assert_eq!(room.last_move, None);
+        assert!(room.last_flipped.is_empty());
+        assert_eq!(room.passed_by, None);
+        assert!(room.winning_cells.is_empty());
+        assert_eq!(room.scores.red, 1);
+
+        let snap = room.snapshot(Disc::Yellow);
+        let oth = snap.othello.unwrap();
+        assert_eq!(oth.board, OthelloBoard::initial().0);
+        assert_eq!(oth.counts, DiscCounts { red: 2, yellow: 2 });
+        assert!(oth.last_flipped.is_empty());
+        assert_eq!(oth.passed_by, None);
+        assert_eq!(
+            oth.valid_moves,
+            vec![pos(2, 4), pos(3, 5), pos(4, 2), pos(5, 3)]
+        );
+
+        // White (Yellow) can play first in Round 2
+        room.apply_place(Disc::Yellow, 2, 4, Some(0), 106).unwrap();
+        assert_eq!(room.turn, Disc::Red);
+        assert_eq!(room.move_count, 1);
+    }
+
+    #[test]
+    fn legacy_connect4_room_state_deserializes_with_defaults() {
+        let legacy_json = serde_json::json!({
+            "created": true,
+            "code": "LEG234",
+            "red": {
+                "token": "t1",
+                "name": "Alice",
+                "connected": true,
+                "wants_rematch": false
+            },
+            "yellow": {
+                "token": "t2",
+                "name": "Bob",
+                "connected": true,
+                "wants_rematch": false
+            },
+            "board": Board::new().0,
+            "turn": "red",
+            "round_starter": "red",
+            "round": 1,
+            "move_count": 0,
+            "last_move": null,
+            "winning_cells": [],
+            "status": "playing",
+            "scores": { "red": 0, "yellow": 0, "draws": 0 },
+            "closed_by": null,
+            "last_activity_ms": 1000,
+            "next_conn_id": 3
+        });
+
+        let mut room: RoomState = serde_json::from_value(legacy_json).unwrap();
+        assert_eq!(room.game, GameKind::Connect4);
+        assert_eq!(room.othello, None);
+        assert!(room.last_flipped.is_empty());
+        assert_eq!(room.passed_by, None);
+
+        room.apply_drop(Disc::Red, 3, Some(0), 1001).unwrap();
+        let snap = room.snapshot(Disc::Red);
+        assert_eq!(snap.game, GameKind::Connect4);
+        assert_eq!(snap.othello, None);
+        assert_eq!(snap.move_count, 1);
     }
 }

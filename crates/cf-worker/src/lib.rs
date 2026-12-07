@@ -2,8 +2,8 @@ use std::fmt::Write as _;
 use std::time::Duration;
 
 use game_core::{
-    generate_code_from_bytes, normalize_code, ClientMsg, Disc, ErrorCode, GameError, GameStatus,
-    RoomState, ServerMsg, CODE_LEN,
+    generate_code_from_bytes, normalize_code, ClientMsg, Disc, ErrorCode, GameError, GameKind,
+    GameStatus, RoomState, ServerMsg, CODE_LEN,
 };
 use serde::{Deserialize, Serialize};
 use worker::wasm_bindgen::{JsCast, JsValue};
@@ -20,11 +20,43 @@ struct WsAttachment {
     conn_id: u64,
 }
 
+#[derive(Deserialize, Default)]
+struct CreateRoomReq {
+    #[serde(default)]
+    game: GameKind,
+}
+
 #[derive(Serialize)]
 struct RoomStatusResp {
     exists: bool,
     joinable: bool,
     status: GameStatus,
+    game: GameKind,
+}
+
+fn parse_create_room_game(body: &[u8]) -> std::result::Result<GameKind, ()> {
+    if body.iter().all(|b| b.is_ascii_whitespace()) {
+        Ok(GameKind::Connect4)
+    } else {
+        serde_json::from_slice::<CreateRoomReq>(body)
+            .map(|req| req.game)
+            .map_err(|_| ())
+    }
+}
+
+fn game_query_param(game: GameKind) -> &'static str {
+    match game {
+        GameKind::Connect4 => "connect4",
+        GameKind::Othello => "othello",
+    }
+}
+
+fn parse_game_param(raw: Option<&str>) -> std::result::Result<GameKind, ()> {
+    match raw {
+        None | Some("") | Some("connect4") => Ok(GameKind::Connect4),
+        Some("othello") => Ok(GameKind::Othello),
+        Some(_) => Err(()),
+    }
 }
 
 fn now_ms() -> u64 {
@@ -105,7 +137,13 @@ async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
         .get("/api/health", |_, _| {
             Response::from_json(&serde_json::json!({ "ok": true }))
         })
-        .post_async("/api/rooms", |_, ctx| async move {
+        .post_async("/api/rooms", |mut req, ctx| async move {
+            let body = req.bytes().await?;
+            let Ok(game) = parse_create_room_game(&body) else {
+                return json_error("invalid_request", 400);
+            };
+            let game_param = game_query_param(game);
+
             let ns = ctx.durable_object("GAME_ROOMS")?;
             for _ in 0..MAX_ROOM_ALLOC_ATTEMPTS {
                 let bytes = random_bytes::<CODE_LEN>()?;
@@ -115,15 +153,18 @@ async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
                 let mut init = RequestInit::new();
                 init.with_method(Method::Post);
                 let do_req = Request::new_with_init(
-                    &format!("https://do/internal/init?code={code}"),
+                    &format!("https://do/internal/init?code={code}&game={game_param}"),
                     &init,
                 )?;
                 let resp = stub.fetch_with_request(do_req).await?;
 
                 match resp.status_code() {
                     201 => {
-                        return Ok(Response::from_json(&serde_json::json!({ "code": code }))?
-                            .with_status(201));
+                        return Ok(Response::from_json(&serde_json::json!({
+                            "code": code,
+                            "game": game,
+                        }))?
+                        .with_status(201));
                     }
                     409 => continue,
                     status => {
@@ -256,14 +297,21 @@ impl GameRoom {
     }
 
     async fn handle_init(&self, req: &Request) -> Result<Response> {
-        let raw_code = req
-            .url()?
-            .query_pairs()
-            .find(|(k, _)| k == "code")
-            .map(|(_, v)| v.into_owned())
-            .unwrap_or_default();
+        let url = req.url()?;
+        let mut raw_code = String::new();
+        let mut raw_game: Option<String> = None;
+        for (k, v) in url.query_pairs() {
+            match k.as_ref() {
+                "code" => raw_code = v.into_owned(),
+                "game" => raw_game = Some(v.into_owned()),
+                _ => {}
+            }
+        }
         let Some(code) = normalize_code(&raw_code) else {
             return json_error("invalid_code", 400);
+        };
+        let Ok(game) = parse_game_param(raw_game.as_deref()) else {
+            return json_error("invalid_request", 400);
         };
 
         let now = now_ms();
@@ -279,7 +327,7 @@ impl GameRoom {
             }
         }
 
-        let room = RoomState::create(code, now);
+        let room = RoomState::create_with_game(code, game, now);
         self.save_room(&room).await?;
         Ok(Response::from_json(&serde_json::json!({ "ok": true }))?.with_status(201))
     }
@@ -303,6 +351,7 @@ impl GameRoom {
             exists: true,
             joinable: room.is_joinable(token.as_deref()),
             status: room.status,
+            game: room.game,
         })
     }
 
@@ -488,7 +537,41 @@ impl DurableObject for GameRoom {
                 Err(err) => {
                     let code_kind = err.code;
                     send_msg(&ws, &err.into_server_msg());
-                    if matches!(code_kind, ErrorCode::StaleMove | ErrorCode::NotYourTurn) {
+                    if matches!(
+                        code_kind,
+                        ErrorCode::StaleMove
+                            | ErrorCode::NotYourTurn
+                            | ErrorCode::WrongGame
+                            | ErrorCode::InvalidMove
+                    ) {
+                        send_msg(
+                            &ws,
+                            &ServerMsg::State {
+                                snapshot: room.snapshot(att.seat),
+                            },
+                        );
+                    }
+                }
+            },
+            ClientMsg::Place {
+                row,
+                col,
+                expected_move_count,
+            } => match room.apply_place(att.seat, row, col, expected_move_count, now_ms()) {
+                Ok(()) => {
+                    self.save_room(&room).await?;
+                    self.broadcast_state(&room);
+                }
+                Err(err) => {
+                    let code_kind = err.code;
+                    send_msg(&ws, &err.into_server_msg());
+                    if matches!(
+                        code_kind,
+                        ErrorCode::StaleMove
+                            | ErrorCode::NotYourTurn
+                            | ErrorCode::WrongGame
+                            | ErrorCode::InvalidMove
+                    ) {
                         send_msg(
                             &ws,
                             &ServerMsg::State {
@@ -608,6 +691,7 @@ mod tests {
             exists: true,
             joinable: false,
             status: GameStatus::Won { winner: Disc::Red },
+            game: GameKind::Connect4,
         };
         let val = serde_json::to_value(&status).unwrap();
         assert_eq!(
@@ -615,9 +699,51 @@ mod tests {
             serde_json::json!({
                 "exists": true,
                 "joinable": false,
-                "status": { "won": { "winner": "red" } }
+                "status": { "won": { "winner": "red" } },
+                "game": "connect4"
+            })
+        );
+
+        let othello_status = RoomStatusResp {
+            exists: true,
+            joinable: true,
+            status: GameStatus::Waiting,
+            game: GameKind::Othello,
+        };
+        assert_eq!(
+            serde_json::to_value(&othello_status).unwrap(),
+            serde_json::json!({
+                "exists": true,
+                "joinable": true,
+                "status": "waiting",
+                "game": "othello"
             })
         );
     }
-}
 
+    #[test]
+    fn parse_create_room_game_and_query_param() {
+        assert_eq!(parse_create_room_game(b""), Ok(GameKind::Connect4));
+        assert_eq!(parse_create_room_game(b"  \n\t "), Ok(GameKind::Connect4));
+        assert_eq!(parse_create_room_game(b"{}"), Ok(GameKind::Connect4));
+        assert_eq!(
+            parse_create_room_game(br#"{"game":"connect4"}"#),
+            Ok(GameKind::Connect4)
+        );
+        assert_eq!(
+            parse_create_room_game(br#"{"game":"othello"}"#),
+            Ok(GameKind::Othello)
+        );
+        assert!(parse_create_room_game(br#"{"game":"chess"}"#).is_err());
+        assert!(parse_create_room_game(b"{invalid").is_err());
+
+        assert_eq!(parse_game_param(None), Ok(GameKind::Connect4));
+        assert_eq!(parse_game_param(Some("")), Ok(GameKind::Connect4));
+        assert_eq!(parse_game_param(Some("connect4")), Ok(GameKind::Connect4));
+        assert_eq!(parse_game_param(Some("othello")), Ok(GameKind::Othello));
+        assert!(parse_game_param(Some("chess")).is_err());
+
+        assert_eq!(game_query_param(GameKind::Connect4), "connect4");
+        assert_eq!(game_query_param(GameKind::Othello), "othello");
+    }
+}

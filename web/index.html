@@ -6,10 +6,10 @@
       name="viewport"
       content="width=device-width, initial-scale=1.0, viewport-fit=cover"
     />
-    <title>Connekt4 — Two-Player Tabletop Game</title>
+    <title>Connekt4 — Connect 4 &amp; Othello</title>
     <meta
       name="description"
-      content="Play two-player Connect 4 anywhere with an instant 6-character room code. Tactile tabletop physics, zero accounts, real-time sync."
+      content="Play two-player Connect 4 or Othello anywhere with an instant 6-character room code. Tactile tabletop physics, zero accounts, real-time sync."
     />
     <meta name="theme-color" content="#1B4FD8" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -77,7 +77,7 @@
             </svg>
             <div class="brand-copy">
               <h1 id="app-title" class="brand-title">Connekt4</h1>
-              <p class="brand-subtitle">Two-player tabletop Connect 4</p>
+              <p class="brand-subtitle">Connect 4 &amp; Othello · Two-player tabletop</p>
             </div>
           </div>
 
@@ -147,8 +147,88 @@
           </header>
 
           <div class="lobby-actions">
-            <button id="btn-create-game" class="btn btn-primary btn-create" type="button">
-              Create Game
+            <div id="game-picker" class="game-picker" role="radiogroup" aria-label="Choose a game">
+              <button
+                id="pick-connect4"
+                class="game-pick-card is-selected"
+                type="button"
+                data-game="connect4"
+                role="radio"
+                aria-checked="true"
+              >
+                <svg
+                  class="game-pick-icon"
+                  viewBox="0 0 40 40"
+                  width="40"
+                  height="40"
+                  aria-hidden="true"
+                >
+                  <defs>
+                    <linearGradient id="pickC4Grad" x1="0" y1="0" x2="0.8" y2="1">
+                      <stop offset="0%" stop-color="#255BE6" />
+                      <stop offset="100%" stop-color="#1239A6" />
+                    </linearGradient>
+                  </defs>
+                  <rect x="2" y="2" width="36" height="36" rx="8" fill="url(#pickC4Grad)" />
+                  <circle cx="11" cy="11" r="3.6" fill="#0B2266" />
+                  <circle cx="20" cy="11" r="3.6" fill="#0B2266" />
+                  <circle cx="29" cy="11" r="3.6" fill="#E53935" />
+                  <circle cx="11" cy="20" r="3.6" fill="#0B2266" />
+                  <circle cx="20" cy="20" r="3.6" fill="#E53935" />
+                  <circle cx="29" cy="20" r="3.6" fill="#F5B800" />
+                  <circle cx="11" cy="29" r="3.6" fill="#E53935" />
+                  <circle cx="20" cy="29" r="3.6" fill="#F5B800" />
+                  <circle cx="29" cy="29" r="3.6" fill="#F5B800" />
+                </svg>
+                <span class="game-pick-copy">
+                  <span class="game-pick-title">Connect 4</span>
+                  <span class="game-pick-sub">7&#215;6 Drop</span>
+                </span>
+              </button>
+
+              <button
+                id="pick-othello"
+                class="game-pick-card"
+                type="button"
+                data-game="othello"
+                role="radio"
+                aria-checked="false"
+              >
+                <svg
+                  class="game-pick-icon"
+                  viewBox="0 0 40 40"
+                  width="40"
+                  height="40"
+                  aria-hidden="true"
+                >
+                  <defs>
+                    <linearGradient id="pickOthGrad" x1="0" y1="0" x2="0.8" y2="1">
+                      <stop offset="0%" stop-color="#1C8C58" />
+                      <stop offset="100%" stop-color="#0E5232" />
+                    </linearGradient>
+                  </defs>
+                  <rect x="2" y="2" width="36" height="36" rx="8" fill="url(#pickOthGrad)" />
+                  <line x1="20" y1="5" x2="20" y2="35" stroke="#082416" stroke-opacity="0.45" stroke-width="1.2" />
+                  <line x1="5" y1="20" x2="35" y2="20" stroke="#082416" stroke-opacity="0.45" stroke-width="1.2" />
+                  <circle cx="13" cy="13" r="5.2" fill="#F6F3EA" stroke="#D8D3C8" stroke-width="1" />
+                  <circle cx="27" cy="13" r="5.2" fill="#141821" />
+                  <circle cx="13" cy="27" r="5.2" fill="#141821" />
+                  <circle cx="27" cy="27" r="5.2" fill="#F6F3EA" stroke="#D8D3C8" stroke-width="1" />
+                </svg>
+                <span class="game-pick-copy">
+                  <span class="game-pick-title">Othello</span>
+                  <span class="game-pick-sub">8&#215;8 Flip</span>
+                </span>
+              </button>
+            </div>
+
+            <button
+              id="btn-create-game"
+              class="btn btn-primary btn-create"
+              type="button"
+              data-game="connect4"
+            >
+              Create Connect 4 Game
             </button>
 
             <div class="divider" role="separator">
@@ -180,7 +260,7 @@
       </section>
 
       <!-- View 3: Active Game -->
-      <section id="view-game" class="view game-shell" aria-label="Game table" hidden>
+      <section id="view-game" class="view game-shell" data-game="connect4" aria-label="Game table" hidden>
         <header class="game-header">
           <div id="player-red" class="player-card player-red">
             <span class="puck-swatch swatch-red" aria-hidden="true"></span>
@@ -191,6 +271,7 @@
                 <span id="red-tag" class="player-tag">Red</span>
               </span>
             </div>
+            <span id="red-disc-count" class="disc-count-badge disc-count-black" aria-label="Black discs" hidden>2</span>
           </div>
 
           <div class="score-center">
@@ -213,6 +294,7 @@
 
           <div class="right-header-group">
             <div id="player-yellow" class="player-card player-yellow">
+              <span id="yellow-disc-count" class="disc-count-badge disc-count-white" aria-label="White discs" hidden>2</span>
               <div class="player-meta player-meta-right">
                 <span id="yellow-name" class="player-name">Waiting...</span>
                 <span class="player-status player-status-right">
@@ -366,10 +448,86 @@
             <span class="board-foot board-foot-right"></span>
           </div>
 
+          <!-- Othello 8x8 Baize Tabletop Board -->
+          <div id="othello-board-frame" class="othello-board-frame" hidden>
+            <div class="othello-baize">
+              <div id="othello-grid" class="othello-grid" role="group" aria-label="Othello 8 by 8 board">
+                <button class="othello-cell" type="button" data-row="0" data-col="0" aria-label="Row 1 Column 1"></button>
+                <button class="othello-cell" type="button" data-row="0" data-col="1" aria-label="Row 1 Column 2"></button>
+                <button class="othello-cell" type="button" data-row="0" data-col="2" aria-label="Row 1 Column 3"></button>
+                <button class="othello-cell" type="button" data-row="0" data-col="3" aria-label="Row 1 Column 4"></button>
+                <button class="othello-cell" type="button" data-row="0" data-col="4" aria-label="Row 1 Column 5"></button>
+                <button class="othello-cell" type="button" data-row="0" data-col="5" aria-label="Row 1 Column 6"></button>
+                <button class="othello-cell" type="button" data-row="0" data-col="6" aria-label="Row 1 Column 7"></button>
+                <button class="othello-cell" type="button" data-row="0" data-col="7" aria-label="Row 1 Column 8"></button>
+                <button class="othello-cell" type="button" data-row="1" data-col="0" aria-label="Row 2 Column 1"></button>
+                <button class="othello-cell" type="button" data-row="1" data-col="1" aria-label="Row 2 Column 2"></button>
+                <button class="othello-cell" type="button" data-row="1" data-col="2" aria-label="Row 2 Column 3"></button>
+                <button class="othello-cell" type="button" data-row="1" data-col="3" aria-label="Row 2 Column 4"></button>
+                <button class="othello-cell" type="button" data-row="1" data-col="4" aria-label="Row 2 Column 5"></button>
+                <button class="othello-cell" type="button" data-row="1" data-col="5" aria-label="Row 2 Column 6"></button>
+                <button class="othello-cell" type="button" data-row="1" data-col="6" aria-label="Row 2 Column 7"></button>
+                <button class="othello-cell" type="button" data-row="1" data-col="7" aria-label="Row 2 Column 8"></button>
+                <button class="othello-cell" type="button" data-row="2" data-col="0" aria-label="Row 3 Column 1"></button>
+                <button class="othello-cell" type="button" data-row="2" data-col="1" aria-label="Row 3 Column 2"></button>
+                <button class="othello-cell" type="button" data-row="2" data-col="2" aria-label="Row 3 Column 3"></button>
+                <button class="othello-cell" type="button" data-row="2" data-col="3" aria-label="Row 3 Column 4"></button>
+                <button class="othello-cell" type="button" data-row="2" data-col="4" aria-label="Row 3 Column 5"></button>
+                <button class="othello-cell" type="button" data-row="2" data-col="5" aria-label="Row 3 Column 6"></button>
+                <button class="othello-cell" type="button" data-row="2" data-col="6" aria-label="Row 3 Column 7"></button>
+                <button class="othello-cell" type="button" data-row="2" data-col="7" aria-label="Row 3 Column 8"></button>
+                <button class="othello-cell" type="button" data-row="3" data-col="0" aria-label="Row 4 Column 1"></button>
+                <button class="othello-cell" type="button" data-row="3" data-col="1" aria-label="Row 4 Column 2"></button>
+                <button class="othello-cell" type="button" data-row="3" data-col="2" aria-label="Row 4 Column 3"></button>
+                <button class="othello-cell" type="button" data-row="3" data-col="3" aria-label="Row 4 Column 4"></button>
+                <button class="othello-cell" type="button" data-row="3" data-col="4" aria-label="Row 4 Column 5"></button>
+                <button class="othello-cell" type="button" data-row="3" data-col="5" aria-label="Row 4 Column 6"></button>
+                <button class="othello-cell" type="button" data-row="3" data-col="6" aria-label="Row 4 Column 7"></button>
+                <button class="othello-cell" type="button" data-row="3" data-col="7" aria-label="Row 4 Column 8"></button>
+                <button class="othello-cell" type="button" data-row="4" data-col="0" aria-label="Row 5 Column 1"></button>
+                <button class="othello-cell" type="button" data-row="4" data-col="1" aria-label="Row 5 Column 2"></button>
+                <button class="othello-cell" type="button" data-row="4" data-col="2" aria-label="Row 5 Column 3"></button>
+                <button class="othello-cell" type="button" data-row="4" data-col="3" aria-label="Row 5 Column 4"></button>
+                <button class="othello-cell" type="button" data-row="4" data-col="4" aria-label="Row 5 Column 5"></button>
+                <button class="othello-cell" type="button" data-row="4" data-col="5" aria-label="Row 5 Column 6"></button>
+                <button class="othello-cell" type="button" data-row="4" data-col="6" aria-label="Row 5 Column 7"></button>
+                <button class="othello-cell" type="button" data-row="4" data-col="7" aria-label="Row 5 Column 8"></button>
+                <button class="othello-cell" type="button" data-row="5" data-col="0" aria-label="Row 6 Column 1"></button>
+                <button class="othello-cell" type="button" data-row="5" data-col="1" aria-label="Row 6 Column 2"></button>
+                <button class="othello-cell" type="button" data-row="5" data-col="2" aria-label="Row 6 Column 3"></button>
+                <button class="othello-cell" type="button" data-row="5" data-col="3" aria-label="Row 6 Column 4"></button>
+                <button class="othello-cell" type="button" data-row="5" data-col="4" aria-label="Row 6 Column 5"></button>
+                <button class="othello-cell" type="button" data-row="5" data-col="5" aria-label="Row 6 Column 6"></button>
+                <button class="othello-cell" type="button" data-row="5" data-col="6" aria-label="Row 6 Column 7"></button>
+                <button class="othello-cell" type="button" data-row="5" data-col="7" aria-label="Row 6 Column 8"></button>
+                <button class="othello-cell" type="button" data-row="6" data-col="0" aria-label="Row 7 Column 1"></button>
+                <button class="othello-cell" type="button" data-row="6" data-col="1" aria-label="Row 7 Column 2"></button>
+                <button class="othello-cell" type="button" data-row="6" data-col="2" aria-label="Row 7 Column 3"></button>
+                <button class="othello-cell" type="button" data-row="6" data-col="3" aria-label="Row 7 Column 4"></button>
+                <button class="othello-cell" type="button" data-row="6" data-col="4" aria-label="Row 7 Column 5"></button>
+                <button class="othello-cell" type="button" data-row="6" data-col="5" aria-label="Row 7 Column 6"></button>
+                <button class="othello-cell" type="button" data-row="6" data-col="6" aria-label="Row 7 Column 7"></button>
+                <button class="othello-cell" type="button" data-row="6" data-col="7" aria-label="Row 7 Column 8"></button>
+                <button class="othello-cell" type="button" data-row="7" data-col="0" aria-label="Row 8 Column 1"></button>
+                <button class="othello-cell" type="button" data-row="7" data-col="1" aria-label="Row 8 Column 2"></button>
+                <button class="othello-cell" type="button" data-row="7" data-col="2" aria-label="Row 8 Column 3"></button>
+                <button class="othello-cell" type="button" data-row="7" data-col="3" aria-label="Row 8 Column 4"></button>
+                <button class="othello-cell" type="button" data-row="7" data-col="4" aria-label="Row 8 Column 5"></button>
+                <button class="othello-cell" type="button" data-row="7" data-col="5" aria-label="Row 8 Column 6"></button>
+                <button class="othello-cell" type="button" data-row="7" data-col="6" aria-label="Row 8 Column 7"></button>
+                <button class="othello-cell" type="button" data-row="7" data-col="7" aria-label="Row 8 Column 8"></button>
+              </div>
+              <span class="othello-star star-tl" aria-hidden="true"></span>
+              <span class="othello-star star-tr" aria-hidden="true"></span>
+              <span class="othello-star star-bl" aria-hidden="true"></span>
+              <span class="othello-star star-br" aria-hidden="true"></span>
+            </div>
+          </div>
+
           <!-- Waiting Share Overlay Card (visible only while status === "waiting") -->
           <div id="waiting-card" class="overlay-backdrop" hidden>
             <div class="studio-card waiting-card" role="dialog" aria-modal="true" aria-labelledby="waiting-heading">
-              <p id="waiting-heading" class="waiting-eyebrow">Waiting for partner</p>
+              <p id="waiting-heading" class="waiting-eyebrow">Connect 4 · Waiting for partner</p>
               <div id="waiting-code-display" class="waiting-code" aria-label="Room code">
                 ------
               </div>
